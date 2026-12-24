@@ -14,8 +14,10 @@ public sealed class BatteryTelemetryTests
         Assert.Equal("AC power", BatteryTelemetryFormatter.FormatPowerSource(1));
         Assert.Equal("On", BatteryTelemetryFormatter.FormatBatterySaver(1));
         Assert.Equal("01h 30m", BatteryTelemetryFormatter.FormatEstimatedTimeRemaining(5400));
-        Assert.Equal("+12000 mW", BatteryTelemetryFormatter.FormatChargeRate(12000));
-        Assert.Equal("-1500 mW", BatteryTelemetryFormatter.FormatChargeRate(-1500));
+        Assert.Equal("36.4 Wh (36,352 mWh)", BatteryTelemetryFormatter.FormatCapacity(36352));
+        Assert.Equal("-26.0 W (-25,983 mW)", BatteryTelemetryFormatter.FormatChargeRate(-25983));
+        Assert.Equal("N/A (not reported)", BatteryTelemetryFormatter.FormatCapacity(null));
+        Assert.Equal("N/A (not reported)", BatteryTelemetryFormatter.FormatChargeRate(null));
         Assert.Equal(25, BatteryTelemetryFormatter.CalculateWearPercent(80000, 60000));
         Assert.Equal("25.0%", BatteryTelemetryFormatter.FormatWearPercent(80000, 60000));
     }
@@ -46,10 +48,10 @@ public sealed class BatteryTelemetryTests
         Assert.Equal("Charging", snapshot.ChargeState);
         Assert.Equal("On", snapshot.BatterySaver);
         Assert.Equal("01h 30m", snapshot.EstimatedTimeRemaining);
-        Assert.Equal("60000 mWh", snapshot.FullChargeCapacity);
-        Assert.Equal("45000 mWh", snapshot.RemainingCapacity);
-        Assert.Equal("+12000 mW", snapshot.ChargeRate);
-        Assert.Equal("80000 mWh", snapshot.DesignedCapacity);
+        Assert.Equal("60.0 Wh (60,000 mWh)", snapshot.FullChargeCapacity);
+        Assert.Equal("45.0 Wh (45,000 mWh)", snapshot.RemainingCapacity);
+        Assert.Equal("+12.0 W (+12,000 mW)", snapshot.ChargeRate);
+        Assert.Equal("80.0 Wh (80,000 mWh)", snapshot.DesignedCapacity);
         Assert.Equal("25.0%", snapshot.WearPercentage);
     }
 
@@ -67,7 +69,7 @@ public sealed class BatteryTelemetryTests
 
         Assert.Equal("N/A (requires elevation or not exposed)", snapshot.DesignedCapacity);
         Assert.Equal("N/A (requires elevation or not exposed)", snapshot.WearPercentage);
-        Assert.Equal("-4000 mW", snapshot.ChargeRate);
+        Assert.Equal("-4.0 W (-4,000 mW)", snapshot.ChargeRate);
         Assert.Single(wmi.Queries);
     }
 

@@ -14,7 +14,7 @@ public sealed class CpuFrequencyEstimatorTests
 
         Assert.True(estimate.UsesWmiFallback);
         Assert.Equal(7905.6, estimate.EffectiveClockMHz!.Value, 1);
-        Assert.Contains("WMI base × PDH % estimate", estimate.Detail, StringComparison.Ordinal);
+        Assert.Equal("WMI base × PDH % derived estimate, not a direct per-core clock.", estimate.Detail);
         Assert.Contains("not a direct per-core clock", estimate.Detail, StringComparison.Ordinal);
     }
 
@@ -25,7 +25,7 @@ public sealed class CpuFrequencyEstimatorTests
 
         Assert.False(estimate.UsesWmiFallback);
         Assert.Equal(6588, estimate.EffectiveClockMHz);
-        Assert.Contains("CPUID base × PDH % estimate", estimate.Detail, StringComparison.Ordinal);
+        Assert.Equal("CPUID base × PDH % derived estimate, not a direct per-core clock.", estimate.Detail);
     }
 
     [Theory]

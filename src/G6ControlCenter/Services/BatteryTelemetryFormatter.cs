@@ -36,12 +36,12 @@ public static class BatteryTelemetryFormatter
 
     public static string FormatCapacity(double? milliWattHours, string missingText = "N/A (not reported)") =>
         milliWattHours is double value && double.IsFinite(value) && value > 0
-            ? $"{value.ToString("0", CultureInfo.InvariantCulture)} mWh"
+            ? $"{(value / 1000).ToString("0.0", CultureInfo.InvariantCulture)} Wh ({value.ToString("#,0", CultureInfo.InvariantCulture)} mWh)"
             : missingText;
 
     public static string FormatChargeRate(double? milliWatts) =>
         milliWatts is double value && double.IsFinite(value)
-            ? $"{value.ToString("+0;-0;0", CultureInfo.InvariantCulture)} mW"
+            ? $"{(value / 1000).ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture)} W ({value.ToString("+#,##0;-#,##0;0", CultureInfo.InvariantCulture)} mW)"
             : "N/A (not reported)";
 
     public static double? CalculateWearPercent(double? designedCapacityMWh, double? fullChargeCapacityMWh)

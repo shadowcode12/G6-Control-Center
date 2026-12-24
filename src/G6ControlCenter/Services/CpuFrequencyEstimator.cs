@@ -14,10 +14,10 @@ public static class CpuFrequencyEstimator
         double? processorPerformancePercent)
     {
         if (IsValidNominalClock(cpuidBaseClockMHz))
-            return Calculate(cpuidBaseClockMHz.GetValueOrDefault(), processorPerformancePercent, "CPUID base × PDH % estimate", usesWmiFallback: false);
+            return Calculate(cpuidBaseClockMHz.GetValueOrDefault(), processorPerformancePercent, "CPUID base × PDH %", usesWmiFallback: false);
 
         if (IsValidNominalClock(wmiMaximumClockSpeedMHz))
-            return Calculate(wmiMaximumClockSpeedMHz.GetValueOrDefault(), processorPerformancePercent, "WMI base × PDH % estimate", usesWmiFallback: true);
+            return Calculate(wmiMaximumClockSpeedMHz.GetValueOrDefault(), processorPerformancePercent, "WMI base × PDH %", usesWmiFallback: true);
 
         return new(
             null,
@@ -43,7 +43,7 @@ public static class CpuFrequencyEstimator
         if (!double.IsFinite(estimate) || estimate <= 0 || estimate > 30_000)
             return new(null, $"N/A: {source} produced an out-of-range result.", usesWmiFallback);
 
-        return new(estimate, $"{source}; derived estimate, not a direct per-core clock.", usesWmiFallback);
+        return new(estimate, $"{source} derived estimate, not a direct per-core clock.", usesWmiFallback);
     }
 
     private static bool IsValidNominalClock(double? value) =>

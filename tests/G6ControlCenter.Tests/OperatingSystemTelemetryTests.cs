@@ -1,10 +1,21 @@
 using G6ControlCenter.Models;
 using G6ControlCenter.Services;
+using System.Runtime.InteropServices;
 
 namespace G6ControlCenter.Tests;
 
 public sealed class OperatingSystemTelemetryTests
 {
+    [Fact]
+    public void WindowsDisplayMode_UsesDocumentedDevModeWLayout()
+    {
+        Assert.Equal(220, Marshal.SizeOf<DEVMODEW>());
+        Assert.Equal(168, Marshal.OffsetOf<DEVMODEW>(nameof(DEVMODEW.dmBitsPerPel)).ToInt32());
+        Assert.Equal(172, Marshal.OffsetOf<DEVMODEW>(nameof(DEVMODEW.dmPelsWidth)).ToInt32());
+        Assert.Equal(176, Marshal.OffsetOf<DEVMODEW>(nameof(DEVMODEW.dmPelsHeight)).ToInt32());
+        Assert.Equal(184, Marshal.OffsetOf<DEVMODEW>(nameof(DEVMODEW.dmDisplayFrequency)).ToInt32());
+    }
+
     [Fact]
     public void Service_ReturnsMockedPowerPlanAndPrimaryDisplayStatus()
     {

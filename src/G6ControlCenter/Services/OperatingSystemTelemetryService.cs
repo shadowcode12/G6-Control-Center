@@ -21,6 +21,53 @@ public sealed class OperatingSystemTelemetryService(
         new(powerPlanReader.Read(), displayReader.Read());
 }
 
+[StructLayout(LayoutKind.Explicit, Size = 16)]
+public struct DEVMODEW_DISPLAY_UNION
+{
+    [FieldOffset(0)]
+    public int dmPositionX;
+    [FieldOffset(4)]
+    public int dmPositionY;
+    [FieldOffset(8)]
+    public uint dmDisplayOrientation;
+    [FieldOffset(12)]
+    public uint dmDisplayFixedOutput;
+}
+
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+public struct DEVMODEW
+{
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+    public string dmDeviceName;
+    public ushort dmSpecVersion;
+    public ushort dmDriverVersion;
+    public ushort dmSize;
+    public ushort dmDriverExtra;
+    public uint dmFields;
+    public DEVMODEW_DISPLAY_UNION dmDisplayUnion;
+    public short dmColor;
+    public short dmDuplex;
+    public short dmYResolution;
+    public short dmTTOption;
+    public short dmCollate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+    public string dmFormName;
+    public ushort dmLogPixels;
+    public uint dmBitsPerPel;
+    public uint dmPelsWidth;
+    public uint dmPelsHeight;
+    public uint dmDisplayFlags;
+    public uint dmDisplayFrequency;
+    public uint dmICMMethod;
+    public uint dmICMIntent;
+    public uint dmMediaType;
+    public uint dmDitherType;
+    public uint dmReserved1;
+    public uint dmReserved2;
+    public uint dmPanningWidth;
+    public uint dmPanningHeight;
+}
+
 public sealed class WindowsActivePowerPlanReader : IActivePowerPlanReader
 {
     private const uint ErrorMoreData = 234;
@@ -98,11 +145,11 @@ public sealed class WindowsPrimaryDisplayReader : IPrimaryDisplayReader
 
     public DisplayStatusReading Read()
     {
-        var mode = new DevMode
+        var mode = new DEVMODEW
         {
-            DeviceName = new string('\0', 32),
-            FormName = new string('\0', 32),
-            Size = (ushort)Marshal.SizeOf<DevMode>()
+            dmDeviceName = new string('\0', 32),
+            dmFormName = new string('\0', 32),
+            dmSize = (ushort)Marshal.SizeOf<DEVMODEW>()
         };
 
         try
@@ -110,10 +157,10 @@ public sealed class WindowsPrimaryDisplayReader : IPrimaryDisplayReader
             if (!EnumDisplaySettings(null, CurrentSettings, ref mode))
                 return Unavailable("EnumDisplaySettings did not return the primary display's current mode.");
 
-            var hasResolution = mode.PelsWidth is > 0 and <= 100_000 && mode.PelsHeight is > 0 and <= 100_000;
-            var hasRefreshRate = mode.DisplayFrequency is > 0 and <= 1000;
-            var resolution = hasResolution ? $"{mode.PelsWidth} × {mode.PelsHeight}" : "N/A";
-            var refreshRate = hasRefreshRate ? $"{mode.DisplayFrequency} Hz" : "N/A";
+            var hasResolution = mode.dmPelsWidth is > 0 and <= 100_000 && mode.dmPelsHeight is > 0 and <= 100_000;
+            var hasRefreshRate = mode.dmDisplayFrequency is > 0 and <= 1000;
+            var resolution = hasResolution ? $"{mode.dmPelsWidth} × {mode.dmPelsHeight}" : "N/A";
+            var refreshRate = hasRefreshRate ? $"{mode.dmDisplayFrequency} Hz" : "N/A";
             var detail = hasResolution || hasRefreshRate
                 ? "Primary display · EnumDisplaySettings current mode"
                 : "Windows did not report a usable resolution or refresh rate.";
@@ -132,44 +179,7 @@ public sealed class WindowsPrimaryDisplayReader : IPrimaryDisplayReader
     private static DisplayStatusReading Unavailable(string detail) =>
         new("N/A", "N/A", detail, false);
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct DevMode
-    {
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-        public string DeviceName;
-        public ushort SpecVersion;
-        public ushort DriverVersion;
-        public ushort Size;
-        public ushort DriverExtra;
-        public uint Fields;
-        public short PositionX;
-        public short PositionY;
-        public uint DisplayOrientation;
-        public uint DisplayFixedOutput;
-        public short Color;
-        public short Duplex;
-        public short YResolution;
-        public short TTOption;
-        public short Collate;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-        public string FormName;
-        public ushort LogPixels;
-        public uint BitsPerPel;
-        public uint PelsWidth;
-        public uint PelsHeight;
-        public uint DisplayFlags;
-        public uint DisplayFrequency;
-        public uint IcmMethod;
-        public uint IcmIntent;
-        public uint MediaType;
-        public uint DitherType;
-        public uint Reserved1;
-        public uint Reserved2;
-        public uint PanningWidth;
-        public uint PanningHeight;
-    }
-
     [DllImport("user32.dll", EntryPoint = "EnumDisplaySettingsW", CharSet = CharSet.Unicode, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EnumDisplaySettings(string? deviceName, int modeNumber, ref DevMode devMode);
+    private static extern bool EnumDisplaySettings(string? deviceName, int modeNumber, ref DEVMODEW devMode);
 }
