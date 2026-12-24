@@ -1,8 +1,8 @@
-using System.Globalization;
 using System.Windows.Threading;
 using G6ControlCenter.Infrastructure;
 using G6ControlCenter.Models;
 using G6ControlCenter.Services;
+using G6ControlCenter.UI;
 
 namespace G6ControlCenter.ViewModels;
 
@@ -12,6 +12,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly NvidiaSmiService _nvidia = new();
     private readonly CpuPerformanceClockService _cpuClock = new();
     private readonly InsydeBridgeDiscoveryService _bridgeDiscovery = new();
+    public ReadOnlyStatusViewModel ReadOnlyStatus { get; } = new();
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly DispatcherTimer _timer;
     private CancellationTokenSource? _gpuPollingCts;
@@ -53,6 +54,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _hardwareSensorStatus = "Starting hardware sensor discovery…";
     private string _oemBridgeValue = "Checking…";
     private string _oemBridgeDetail = "CLV0001 Insyde device interface";
+    private bool _isClv0001Published;
+    private bool _isNvidiaAvailable;
+    private bool _isCpuTempAvailable;
+    private bool _isCpuPackagePowerAvailable;
+    private bool _isFanRpmAvailable;
+    private HardwareCapabilitySnapshot _capabilities = HardwareCapabilitySnapshot.Create();
+    private string _capabilitySummary = HardwareCapabilitySnapshot.Create().Summary;
 
     public MainViewModel()
     {
@@ -96,6 +104,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string FanSpeedValue { get => _fanSpeedValue; private set => SetProperty(ref _fanSpeedValue, value); }
     public string FanSpeedDetail { get => _fanSpeedDetail; private set => SetProperty(ref _fanSpeedDetail, value); }
     public string HardwareSensorStatus { get => _hardwareSensorStatus; private set => SetProperty(ref _hardwareSensorStatus, value); }
+    public string BuildLabel => AppVersionInfo.BuildLabel;
+    public string SafetyModeLabel => _capabilities.SafetyModeLabel;
+    public string CapabilitySummary { get => _capabilitySummary; private set => SetProperty(ref _capabilitySummary, value); }
+    public HardwareCapabilitySnapshot Capabilities { get => _capabilities; private set => SetProperty(ref _capabilities, value); }
     public string OemBridgeValue { get => _oemBridgeValue; private set => SetProperty(ref _oemBridgeValue, value); }
     public string OemBridgeDetail { get => _oemBridgeDetail; private set => SetProperty(ref _oemBridgeDetail, value); }
 
@@ -107,9 +119,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Refresh();
 
         var bridge = _bridgeDiscovery.Read();
+        _isClv0001Published = bridge.IsPublished;
         OemBridgeValue = bridge.IsPublished ? "Detected" : "Not detected";
         OemBridgeDetail = bridge.Detail;
+        UpdateCapabilities();
         _timer.Start();
+        ReadOnlyStatus.Start();
 
         _gpuPollingCts = new CancellationTokenSource();
         _ = PollGpuAsync(_gpuPollingCts.Token);
@@ -139,7 +154,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             DriveUsage = snapshot.SystemDriveUsedPercent;
             DriveValue = $"{snapshot.SystemDriveUsedPercent:0}%";
             DriveDetail = $"{snapshot.SystemDriveUsedGiB:0.0} GB used of {snapshot.SystemDriveTotalGiB:0.0} GB · {snapshot.SystemDriveName}";
-            UptimeValue = FormatUptime(snapshot.Uptime);
+            UptimeValue = TelemetryFormatter.FormatUptime(snapshot.Uptime);
 
             if (_hardwareCpuClockMHz is double hardwareClockMHz)
             {
@@ -262,9 +277,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             CpuClockDetail = "Hardware-reported CPU core clock sensor";
         }
 
-        CpuPowerValue = snapshot.CpuPackagePowerW is double power && power > 0.1
-            ? $"{power:0.0} W"
-            : "N/A";
+        CpuPowerValue = TelemetryFormatter.FormatCpuPackagePower(snapshot.CpuPackagePowerW);
+
+        _isCpuTempAvailable = snapshot.CpuTemperatureC.HasValue;
+        _isCpuPackagePowerAvailable = TelemetryFormatter.FormatCpuPackagePower(snapshot.CpuPackagePowerW) != TelemetryFormatter.UnavailableText;
+        _isFanRpmAvailable = snapshot.Fans.Count > 0;
+        UpdateCapabilities();
 
         if (snapshot.Fans.Count == 0)
         {
@@ -288,6 +306,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void ApplyGpuSnapshot(GpuSnapshot snapshot)
     {
         GpuStatus = snapshot.StatusMessage;
+        _isNvidiaAvailable = snapshot.IsAvailable;
+        UpdateCapabilities();
 
         if (!snapshot.IsAvailable)
         {
@@ -307,9 +327,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         GpuName = snapshot.Name;
         GpuUsage = snapshot.UtilizationPercent ?? 0;
-        GpuUsageValue = FormatMetric(snapshot.UtilizationPercent, "0", "%");
-        GpuTemperatureValue = FormatMetric(snapshot.TemperatureC, "0", "°C");
-        GpuPowerValue = FormatMetric(snapshot.PowerWatts, "0.0", " W");
+        GpuUsageValue = TelemetryFormatter.FormatMetric(snapshot.UtilizationPercent, "0", "%");
+        GpuTemperatureValue = TelemetryFormatter.FormatMetric(snapshot.TemperatureC, "0", "°C");
+        GpuPowerValue = TelemetryFormatter.FormatMetric(snapshot.PowerWatts, "0.0", " W");
         GpuUsageDetail = snapshot.Name;
         GpuTemperatureDetail = "Driver-reported GPU core temperature";
 
@@ -328,26 +348,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             GpuMemoryDetail = "Dedicated VRAM usage not reported";
         }
 
-        var clocks = $"Core {FormatMetric(snapshot.GraphicsClockMHz, "0", " MHz")} · Memory {FormatMetric(snapshot.MemoryClockMHz, "0", " MHz")}";
+        var clocks = $"Core {TelemetryFormatter.FormatMetric(snapshot.GraphicsClockMHz, "0", " MHz")} · Memory {TelemetryFormatter.FormatMetric(snapshot.MemoryClockMHz, "0", " MHz")}";
         GpuPowerDetail = $"{clocks} · Driver {snapshot.DriverVersion}";
     }
 
-    private static string FormatMetric(double? value, string format, string suffix) =>
-        value is double number
-            ? number.ToString(format, CultureInfo.InvariantCulture) + suffix
-            : "N/A";
-
-    private static string FormatUptime(TimeSpan uptime)
+    private void UpdateCapabilities()
     {
-        var days = (int)uptime.TotalDays;
-        return days > 0
-            ? $"{days}d {uptime.Hours:00}h {uptime.Minutes:00}m"
-            : $"{uptime.Hours:00}h {uptime.Minutes:00}m {uptime.Seconds:00}s";
+        Capabilities = HardwareCapabilitySnapshot.Create(
+            isClv0001Published: _isClv0001Published,
+            isNvidiaAvailable: _isNvidiaAvailable,
+            isCpuTempAvailable: _isCpuTempAvailable,
+            isCpuPackagePowerAvailable: _isCpuPackagePowerAvailable,
+            isFanRpmAvailable: _isFanRpmAvailable);
+        CapabilitySummary = Capabilities.Summary;
     }
 
     public void Dispose()
     {
         Stop();
+        ReadOnlyStatus.Dispose();
         _gpuPollingCts?.Dispose();
         _gpuPollingCts = null;
         _hardwarePollingCts?.Dispose();

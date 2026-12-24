@@ -6,12 +6,14 @@ A Windows-first, independent control center for the GIGABYTE G6 KF. The active W
 
 ## Windows application
 
-### Current milestone: v0.4.0 — CPU/GPU telemetry, effective CPU clock estimate and OEM binary research
+### Current milestone: v0.5.0 — Read-only telemetry, capability model and OEM bridge discovery
 
 - WPF application using an MVVM-style structure.
 - CPU utilization through Windows `GetSystemTimes`.
 - A labelled effective CPU-frequency estimate from the Windows Processor Information `% Processor Performance` PDH counter and CPUID nominal/base MHz; this is a derived value, not a direct per-core clock sensor.
 - CLV0001 Insyde bridge presence discovery through Windows Configuration Manager's device-interface list API. This confirms published-path discovery only; the app does not open the device or send IOCTL/ACPI/EC requests.
+- Explicit read-only capability model (`HardwareCapabilitySnapshot`) summarizing available telemetry, discovery-only interfaces, and blocked hardware-control writes.
+- Single-source-of-truth version metadata (`AppVersionInfo.BuildLabel` = `v0.5.0 · Read-only & OEM bridge`) aligned with `G6ControlCenter.csproj`.
 - Physical memory through `GlobalMemoryStatusEx`.
 - System drive capacity and usage through `DriveInfo`.
 - System uptime through `Environment.TickCount64`.
@@ -38,6 +40,7 @@ Run these commands from the repository root:
 ```powershell
 dotnet restore .\G6ControlCenter.sln
 dotnet build .\G6ControlCenter.sln -c Debug
+dotnet test .\G6ControlCenter.sln -c Debug --no-build
 dotnet run --no-build --project .\src\G6ControlCenter\G6ControlCenter.csproj
 ```
 
@@ -59,11 +62,24 @@ The hardware sensor panel also displays the sensor library's current availabilit
 
 The current application is monitoring-only. It does **not** write to EC/SMBus/ACPI/HID, change fan curves, set CPU power limits, switch GPU modes, or alter battery charge thresholds. It does not load OEM DLLs. LibreHardwareMonitor is used only for sensor discovery and read-only values. Some sensor providers may require elevated access; the application does not request Administrator privileges by default. Missing readings remain unavailable instead of being fabricated.
 
+### v0.1 read-only foundation
+
+The v0.1 foundation separates core telemetry models/configuration/safety guards, WMI/PDH providers, OEM bridge placeholders, diagnostics, and the WPF status view. It reads `Win32_Processor.MaxClockSpeed` from `ROOT\CIMV2`, samples `\Processor Information(_Total)\% Processor Performance` through PDH, and probes the documented ACPI thermal-zone WMI class when available. `CLEVO_GET` is checked only as class metadata; no method or instance is invoked. Missing WMI classes and unavailable counters are surfaced as unsupported/unavailable rather than guessed.
+
+OEM bridge adapters (`InsydeDCHU`, `GetProductdll`, and `AcpiBridge`) are status-only and report `unverified_contract`. `OEM_BRIDGE_WRITES_ENABLED` is false by default; there is no device handle, raw IOCTL, undocumented request structure, ACPI write, or EC write in this foundation. Exact AcpiBridge device handle/path, IOCTL codes, and DCHU request structures remain unknown and must be confirmed from device-specific evidence before any write implementation.
+
+Driver inventory diagnostics accept JSON matching [the inventory schema](./src/G6ControlCenter/diagnostics/driver-inventory.schema.json), with SHA-256 binary entries and driver-to-image bindings. Findings flag expected-vs-bound filename mismatches (including `AcpiBridge.sys` vs `AcpiBridge1.sys`), missing binary hashes, and whether `DCHU`/`LegacyDCHU` hashes match. To attach future reverse-engineering dumps, keep original dumps and binaries in a local, access-controlled evidence bundle (not in source control), record each file's SHA-256 and collection context, and add a sanitized JSON inventory plus evidence references to the review. Put interpretation and verified offsets/symbols in `docs/OEM-SENSOR-REVERSE-ENGINEERING.md`; label hypotheses separately and do not include unverified IOCTL values or request layouts as executable code.
+
 ## Repository layout
 
 ```text
 G6ControlCenter.sln
 src/G6ControlCenter/
+  core/                               # Models, capabilities, config, safety guards
+  providers/wmi_pdh/                  # WMI and PDH read-only telemetry
+  providers/oem_bridge/               # Status-only unverified OEM adapters
+  diagnostics/                        # Binary hash and driver-binding inventory
+  ui/                                 # v0.1 read-only status view model
   Infrastructure/
   Models/
   Services/

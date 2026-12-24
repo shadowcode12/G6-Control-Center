@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "G6 Control Center driver inventory",
+  "type": "object",
+  "required": ["schemaVersion", "binaries", "bindings"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "binaries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["fileName"],
+        "additionalProperties": false,
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "type": ["string", "null"],
+            "pattern": "^[A-Fa-f0-9]{64}$"
+          }
+        }
+      }
+    },
+    "bindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["serviceName", "imagePath"],
+        "additionalProperties": false,
+        "properties": {
+          "serviceName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "imagePath": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expectedBinaryName": {
+            "type": ["string", "null"]
+          }
+        }
+      }
+    }
+  }
+}

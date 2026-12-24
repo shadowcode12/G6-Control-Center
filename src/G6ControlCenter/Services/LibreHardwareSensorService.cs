@@ -12,12 +12,6 @@ namespace G6ControlCenter.Services;
 /// </summary>
 public sealed class LibreHardwareSensorService : IDisposable
 {
-    private sealed record SensorObservation(
-        string Hardware,
-        string Sensor,
-        string Type,
-        double? Value);
-
     private readonly object _gate = new();
     private readonly Computer _computer;
     private readonly bool _isOpen;
@@ -88,60 +82,25 @@ public sealed class LibreHardwareSensorService : IDisposable
                 .ToArray();
 
             var cpuSensors = cpuDevices.SelectMany(device => device.Sensors
-                .Select(sensor => new SensorObservation(
+                .Select(sensor => new HardwareSensorFilter.SensorObservation(
                     device.Name,
                     sensor.Name,
                     sensor.SensorType.ToString(),
-                    sensor.Value.HasValue && float.IsFinite(sensor.Value.Value)
-                        ? (double?)sensor.Value.Value
-                        : null)))
+                    HardwareSensorFilter.NormalizeFiniteValue(sensor.Value))))
                 .ToArray();
 
-            var temperatures = cpuSensors
-                .Where(sensor =>
-                    sensor.Type.Equals("Temperature", StringComparison.OrdinalIgnoreCase) &&
-                    sensor.Value is > 0 and < 130)
+            var allSensors = hardware.SelectMany(device => device.Sensors
+                .Select(sensor => new HardwareSensorFilter.SensorObservation(
+                    device.Name,
+                    sensor.Name,
+                    sensor.SensorType.ToString(),
+                    HardwareSensorFilter.NormalizeFiniteValue(sensor.Value))))
                 .ToArray();
 
-            var preferredTemperature = temperatures.FirstOrDefault(sensor =>
-                    sensor.Sensor.Contains("Package", StringComparison.OrdinalIgnoreCase))
-                ?? temperatures.FirstOrDefault(sensor =>
-                    sensor.Sensor.Contains("Core Max", StringComparison.OrdinalIgnoreCase))
-                ?? temperatures.OrderByDescending(sensor => sensor.Value).FirstOrDefault();
-
-            var cpuClocks = cpuSensors
-                .Where(sensor =>
-                    sensor.Type.Equals("Clock", StringComparison.OrdinalIgnoreCase) &&
-                    sensor.Value is > 0 and < 10000 &&
-                    sensor.Sensor.Contains("Core", StringComparison.OrdinalIgnoreCase))
-                .Select(sensor => sensor.Value!.Value)
-                .ToArray();
-
-            var cpuPowerSensors = cpuSensors
-                .Where(sensor =>
-                    sensor.Type.Equals("Power", StringComparison.OrdinalIgnoreCase) &&
-                    sensor.Value is > 0.1 and < 300)
-                .ToArray();
-
-            var preferredPower = cpuPowerSensors.FirstOrDefault(sensor =>
-                    sensor.Sensor.Contains("Package", StringComparison.OrdinalIgnoreCase))
-                ?? cpuPowerSensors.FirstOrDefault();
-
-            var fans = hardware
-                .SelectMany(device => device.Sensors
-                    .Where(sensor =>
-                        sensor.SensorType.ToString().Equals("Fan", StringComparison.OrdinalIgnoreCase) &&
-                        sensor.Value.HasValue &&
-                        float.IsFinite(sensor.Value.Value) &&
-                        sensor.Value.Value >= 0)
-                    .Select(sensor => new FanSensorReading(
-                        device.Name,
-                        sensor.Name,
-                        sensor.Value!.Value)))
-                .OrderBy(fan => fan.HardwareName, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(fan => fan.SensorName, StringComparer.OrdinalIgnoreCase)
-                .Take(8)
-                .ToArray();
+            var preferredTemperature = HardwareSensorFilter.SelectPreferredCpuTemperature(cpuSensors);
+            var cpuClockMHz = HardwareSensorFilter.ComputeAverageCpuCoreClockMHz(cpuSensors);
+            var preferredPower = HardwareSensorFilter.SelectPreferredCpuPackagePower(cpuSensors);
+            var fans = HardwareSensorFilter.SelectFanReadings(allSensors).ToArray();
 
             var diagnosticPath = _diagnosticWritten
                 ? DiagnosticPath
@@ -162,8 +121,8 @@ public sealed class LibreHardwareSensorService : IDisposable
 
             return new HardwareSensorSnapshot(
                 CpuTemperatureC: preferredTemperature?.Value,
-                CpuTemperatureSource: preferredTemperature?.Sensor ?? "Not exposed",
-                CpuClockMHz: cpuClocks.Length > 0 ? cpuClocks.Average() : null,
+                CpuTemperatureSource: preferredTemperature?.SensorName ?? "Not exposed",
+                CpuClockMHz: cpuClockMHz,
                 CpuPackagePowerW: preferredPower?.Value,
                 Fans: fans,
                 StatusMessage: status,
@@ -193,7 +152,7 @@ public sealed class LibreHardwareSensorService : IDisposable
     private static string WriteDiagnosticReport(
         IReadOnlyList<IHardware> hardware,
         IReadOnlyList<IHardware> cpuDevices,
-        IReadOnlyList<SensorObservation> cpuSensors,
+        IReadOnlyList<HardwareSensorFilter.SensorObservation> cpuSensors,
         IReadOnlyList<FanSensorReading> fans,
         int updateFailures)
     {

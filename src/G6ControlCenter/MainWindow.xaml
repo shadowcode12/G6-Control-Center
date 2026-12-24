@@ -42,7 +42,7 @@
                     <Border Background="{StaticResource SurfaceBrush}" CornerRadius="12" Padding="13" Margin="0,0,0,12">
                         <StackPanel>
                             <TextBlock Text="DEVELOPMENT BUILD" FontSize="9" Foreground="{StaticResource MutedBrush}" />
-                            <TextBlock Text="v0.5.0 · OEM bridge" FontSize="12" Margin="0,7,0,0" />
+                            <TextBlock Text="{Binding BuildLabel}" FontSize="12" Margin="0,7,0,0" />
                             <TextBlock Text="Hardware writes disabled" FontSize="10" Foreground="{StaticResource AccentBrush}" Margin="0,5,0,0" />
                         </StackPanel>
                     </Border>
@@ -66,6 +66,45 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+
+                <Border Background="{StaticResource SurfaceBrush}" CornerRadius="16" Padding="18" Margin="0,0,0,20">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,12">
+                            <TextBlock Text="READ-ONLY / UNVERIFIED IOCTLs"
+                                       Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" />
+                            <TextBlock Text="v0.1 FOUNDATION" DockPanel.Dock="Right"
+                                       Foreground="{StaticResource MutedBrush}" FontSize="10" />
+                        </DockPanel>
+                        <UniformGrid Columns="2" Margin="0,0,0,10">
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock Text="WMI · Win32_Processor.MaxClockSpeed" FontSize="10" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="{Binding ReadOnlyStatus.CpuMaximumClockSpeed}" FontSize="15" Margin="0,5,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="PDH · % Processor Performance" FontSize="10" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="{Binding ReadOnlyStatus.ProcessorPerformance}" FontSize="15" Margin="0,5,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </UniformGrid>
+                        <ItemsControl ItemsSource="{Binding ReadOnlyStatus.Providers}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="8" Padding="9,7" Margin="0,0,8,7" MaxWidth="310">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}" FontSize="10" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Availability}" FontSize="9" Foreground="{StaticResource AccentBrush}" Margin="0,3,0,0" />
+                                            <TextBlock Text="{Binding Detail}" FontSize="9" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
 
                 <UniformGrid Columns="2">
                     <Border Style="{StaticResource MetricCard}">
@@ -212,9 +251,10 @@
                                 <TextBlock Text="{Binding OemBridgeValue}" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="12,0,0,0" VerticalAlignment="Center" />
                             </StackPanel>
                             <TextBlock Text="{Binding OemBridgeDetail}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0" TextWrapping="Wrap" MaxWidth="650" />
+                            <TextBlock Text="{Binding CapabilitySummary}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="650" />
                         </StackPanel>
                         <Border Grid.Column="1" Background="#27351F" CornerRadius="10" Padding="12,8" VerticalAlignment="Center" Margin="20,0,0,0">
-                            <TextBlock Text="SAFE MODE" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" />
+                            <TextBlock Text="{Binding SafetyModeLabel}" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" />
                         </Border>
                     </Grid>
                 </Border>

@@ -87,6 +87,14 @@ public sealed class NvidiaSmiService
             return GpuSnapshot.Unavailable(detail);
         }
 
+        return ParseCsvOutput(output);
+    }
+
+    public static GpuSnapshot ParseCsvOutput(string output)
+    {
+        if (string.IsNullOrWhiteSpace(output))
+            return GpuSnapshot.Unavailable("NVIDIA driver returned no GPU telemetry.");
+
         var line = output
             .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
             .FirstOrDefault();
@@ -139,7 +147,7 @@ public sealed class NvidiaSmiService
     private static string CleanField(string value) =>
         value.Trim().Trim('"');
 
-    private static double? ParseNumber(string value)
+    public static double? ParseNumber(string value)
     {
         if (IsUnavailable(value))
             return null;
@@ -148,12 +156,12 @@ public sealed class NvidiaSmiService
             value,
             NumberStyles.Float,
             CultureInfo.InvariantCulture,
-            out var number)
+            out var number) && double.IsFinite(number)
             ? number
             : null;
     }
 
-    private static bool IsUnavailable(string value) =>
+    public static bool IsUnavailable(string value) =>
         string.IsNullOrWhiteSpace(value) ||
         value.Equals("N/A", StringComparison.OrdinalIgnoreCase) ||
         value.Equals("[N/A]", StringComparison.OrdinalIgnoreCase) ||
