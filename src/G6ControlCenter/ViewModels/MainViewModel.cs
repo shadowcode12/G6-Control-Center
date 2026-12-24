@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using System.Windows.Threading;
 using G6ControlCenter.Infrastructure;
 using G6ControlCenter.Models;
@@ -12,7 +13,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly NvidiaSmiService _nvidia = new();
     private readonly CpuPerformanceClockService _cpuClock = new();
     private readonly InsydeBridgeDiscoveryService _bridgeDiscovery = new();
+    private readonly WorkspaceNavigationState _workspaceNavigation = new();
+    private readonly RelayCommand _navigateWorkspaceCommand;
     public ReadOnlyStatusViewModel ReadOnlyStatus { get; } = new();
+    public BatteryTelemetryViewModel BatteryTelemetry { get; } = new();
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly DispatcherTimer _timer;
     private CancellationTokenSource? _gpuPollingCts;
@@ -59,11 +63,31 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _isCpuTempAvailable;
     private bool _isCpuPackagePowerAvailable;
     private bool _isFanRpmAvailable;
+    private bool _isBatteryTelemetryAvailable;
     private HardwareCapabilitySnapshot _capabilities = HardwareCapabilitySnapshot.Create();
     private string _capabilitySummary = HardwareCapabilitySnapshot.Create().Summary;
 
     public MainViewModel()
     {
+        _workspaceNavigation.PropertyChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(ActiveWorkspace));
+            OnPropertyChanged(nameof(WorkspaceEyebrow));
+            OnPropertyChanged(nameof(WorkspaceTitle));
+            OnPropertyChanged(nameof(WorkspaceSubtitle));
+        };
+        _navigateWorkspaceCommand = new RelayCommand(
+            parameter => _workspaceNavigation.NavigateTo((Workspace)parameter!),
+            parameter => parameter is Workspace workspace && Enum.IsDefined(workspace));
+        BatteryTelemetry.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(BatteryTelemetryViewModel.IsAvailable))
+            {
+                _isBatteryTelemetryAvailable = BatteryTelemetry.IsAvailable;
+                UpdateCapabilities();
+            }
+        };
+
         _timer = new DispatcherTimer(DispatcherPriority.Background)
         {
             Interval = TimeSpan.FromSeconds(1)
@@ -71,8 +95,69 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _timer.Tick += (_, _) => Refresh();
     }
 
-    public string Status { get => _status; private set => SetProperty(ref _status, value); }
-    public string LastUpdated { get => _lastUpdated; private set => SetProperty(ref _lastUpdated, value); }
+    public string Status
+    {
+        get => _status;
+        private set
+        {
+            if (SetProperty(ref _status, value))
+                OnPropertyChanged(nameof(FooterStatus));
+        }
+    }
+    public string LastUpdated
+    {
+        get => _lastUpdated;
+        private set
+        {
+            if (SetProperty(ref _lastUpdated, value))
+                OnPropertyChanged(nameof(FooterStatus));
+        }
+    }
+    public string FooterStatus => $"{Status}  ·  {LastUpdated}";
+    public Workspace ActiveWorkspace => _workspaceNavigation.ActiveWorkspace;
+    public ICommand NavigateWorkspaceCommand => _navigateWorkspaceCommand;
+    public string WorkspaceEyebrow => ActiveWorkspace switch
+    {
+        Workspace.Dashboard => "SYSTEM OVERVIEW",
+        Workspace.Monitoring => "MONITORING",
+        Workspace.Performance => "PERFORMANCE",
+        Workspace.Battery => "BATTERY",
+        Workspace.GPU => "GRAPHICS PROCESSOR",
+        Workspace.Keyboard => "KEYBOARD",
+        _ => throw new InvalidOperationException($"Unknown workspace: {ActiveWorkspace}")
+    };
+    public string WorkspaceTitle => ActiveWorkspace switch
+    {
+        Workspace.Dashboard => "Your machine, at a glance.",
+        Workspace.Monitoring => "Live system monitoring",
+        Workspace.Performance => "Performance capabilities",
+        Workspace.Battery => "Battery status",
+        Workspace.GPU => "Graphics processor telemetry",
+        Workspace.Keyboard => "Keyboard capabilities",
+        _ => throw new InvalidOperationException($"Unknown workspace: {ActiveWorkspace}")
+    };
+    public string WorkspaceSubtitle => ActiveWorkspace switch
+    {
+        Workspace.Dashboard => "A lightweight foundation for a laptop-first control center.",
+        Workspace.Monitoring => "Read-only system and sensor readings; unavailable sources stay clearly marked.",
+        Workspace.Performance => "Discovered telemetry and blocked controls. No tuning actions are available.",
+        Workspace.Battery => "Read-only Windows battery telemetry; charge-threshold writes remain blocked.",
+        Workspace.GPU => "Driver-reported graphics telemetry. No GPU mode changes are available.",
+        Workspace.Keyboard => "Keyboard status is not exposed; lighting writes and OEM DLL loading are disabled.",
+        _ => throw new InvalidOperationException($"Unknown workspace: {ActiveWorkspace}")
+    };
+    public IReadOnlyList<HardwareCapability> PerformanceCapabilities => Capabilities.Capabilities
+        .Where(capability => capability.Id is
+            "system.metrics" or "cpu.effective-clock" or "gpu.nvidia-telemetry" or
+            "cpu.temperature" or "cpu.package-power" or "cooling.fan-rpm" or
+            "control.fan-curves" or "control.cpu-power-limits" or "control.gpu-mode")
+        .ToArray();
+    public IReadOnlyList<HardwareCapability> BatteryCapabilities => Capabilities.Capabilities
+        .Where(capability => capability.Id is "battery.telemetry" or "control.battery-threshold")
+        .ToArray();
+    public IReadOnlyList<HardwareCapability> KeyboardCapabilities => Capabilities.Capabilities
+        .Where(capability => capability.Id is "keyboard.telemetry" or "control.keyboard-lighting" or "control.oem-io")
+        .ToArray();
     public string CpuValue { get => _cpuValue; private set => SetProperty(ref _cpuValue, value); }
     public string MemoryValue { get => _memoryValue; private set => SetProperty(ref _memoryValue, value); }
     public string MemoryDetail { get => _memoryDetail; private set => SetProperty(ref _memoryDetail, value); }
@@ -125,6 +210,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         UpdateCapabilities();
         _timer.Start();
         ReadOnlyStatus.Start();
+        BatteryTelemetry.Start();
 
         _gpuPollingCts = new CancellationTokenSource();
         _ = PollGpuAsync(_gpuPollingCts.Token);
@@ -163,11 +249,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
             else
             {
-                var effectiveClockMHz = _cpuClock.TryReadEffectiveClockMHz();
-                CpuClockValue = effectiveClockMHz is double clockMHz
-                    ? $"{clockMHz:0} MHz"
-                    : "N/A";
-                CpuClockDetail = _cpuClock.StatusMessage;
+                if (_cpuClock.BaseClockMHz is not null)
+                {
+                    var effectiveClockMHz = _cpuClock.TryReadEffectiveClockMHz();
+                    CpuClockValue = effectiveClockMHz is double clockMHz
+                        ? $"{clockMHz:0} MHz"
+                        : "N/A";
+                    CpuClockDetail = _cpuClock.StatusMessage;
+                }
+                else
+                {
+                    var estimate = CpuFrequencyEstimator.Estimate(
+                        cpuidBaseClockMHz: null,
+                        wmiMaximumClockSpeedMHz: ReadOnlyStatus.CpuMaximumClockSpeedMHz,
+                        processorPerformancePercent: ReadOnlyStatus.ProcessorPerformancePercent);
+                    CpuClockValue = estimate.EffectiveClockMHz is double clockMHz
+                        ? $"{clockMHz:0} MHz"
+                        : "N/A";
+                    CpuClockDetail = estimate.Detail;
+                }
             }
 
             LastUpdated = $"Updated {snapshot.SampledAt:HH:mm:ss}";
@@ -359,14 +459,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             isNvidiaAvailable: _isNvidiaAvailable,
             isCpuTempAvailable: _isCpuTempAvailable,
             isCpuPackagePowerAvailable: _isCpuPackagePowerAvailable,
-            isFanRpmAvailable: _isFanRpmAvailable);
+            isFanRpmAvailable: _isFanRpmAvailable,
+            isBatteryTelemetryAvailable: _isBatteryTelemetryAvailable);
         CapabilitySummary = Capabilities.Summary;
+        OnPropertyChanged(nameof(PerformanceCapabilities));
+        OnPropertyChanged(nameof(BatteryCapabilities));
+        OnPropertyChanged(nameof(KeyboardCapabilities));
     }
 
     public void Dispose()
     {
         Stop();
         ReadOnlyStatus.Dispose();
+        BatteryTelemetry.Dispose();
         _gpuPollingCts?.Dispose();
         _gpuPollingCts = null;
         _hardwarePollingCts?.Dispose();

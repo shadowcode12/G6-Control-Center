@@ -5,8 +5,8 @@ namespace G6ControlCenter.Models;
 /// </summary>
 public static class AppVersionInfo
 {
-    public const string Version = "0.5.0";
-    public const string Milestone = "Read-only & OEM bridge";
+    public const string Version = "0.5.1";
+    public const string Milestone = "Read-only telemetry & UX polish";
     public const string DisplayVersion = $"v{Version}";
     public const string BuildLabel = $"v{Version} · {Milestone}";
 }
@@ -66,7 +66,8 @@ public sealed record HardwareCapabilitySnapshot(
         bool isNvidiaAvailable = false,
         bool isCpuTempAvailable = false,
         bool isCpuPackagePowerAvailable = false,
-        bool isFanRpmAvailable = false)
+        bool isFanRpmAvailable = false,
+        bool isBatteryTelemetryAvailable = false)
     {
         var capabilities = new HardwareCapability[]
         {
@@ -157,6 +158,29 @@ public sealed record HardwareCapabilitySnapshot(
                 Status: CapabilityStatus.Blocked,
                 Source: "Unvalidated OEM protocol",
                 Detail: "Disabled; FlexiCharger firmware protocol is not yet verified."),
+            new(
+                Id: "battery.telemetry",
+                Name: "Battery telemetry",
+                Access: CapabilityAccess.ReadOnly,
+                Status: isBatteryTelemetryAvailable ? CapabilityStatus.Available : CapabilityStatus.Unavailable,
+                Source: "GetSystemPowerStatus + CallNtPowerInformation",
+                Detail: isBatteryTelemetryAvailable
+                    ? "Read-only battery state and capacity telemetry."
+                    : "Battery is not present or Windows did not expose a battery reading."),
+            new(
+                Id: "keyboard.telemetry",
+                Name: "Keyboard status",
+                Access: CapabilityAccess.ReadOnly,
+                Status: CapabilityStatus.Unavailable,
+                Source: "No verified keyboard provider",
+                Detail: "Keyboard lighting and device status are not currently exposed."),
+            new(
+                Id: "control.keyboard-lighting",
+                Name: "Keyboard lighting",
+                Access: CapabilityAccess.Disabled,
+                Status: CapabilityStatus.Blocked,
+                Source: "Unverified OEM protocol",
+                Detail: "No keyboard lighting changes are available; OEM DLL loading and hardware writes remain disabled."),
             new(
                 Id: "control.oem-io",
                 Name: "CLV0001 IOCTL / WMI / EC / ACPI writes",

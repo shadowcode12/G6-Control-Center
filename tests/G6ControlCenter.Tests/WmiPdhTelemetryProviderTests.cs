@@ -55,6 +55,22 @@ public sealed class WmiPdhTelemetryProviderTests
         Assert.All(wmi.Queries, item => Assert.DoesNotContain("CLEVO_GET FROM", item.Query, StringComparison.OrdinalIgnoreCase));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(1001)]
+    public void ReadSnapshot_ExposesZeroOrOutOfRangePerformanceAsUnavailable(double performance)
+    {
+        var wmi = new FakeWmiQueryExecutor(_ => []);
+        using var provider = new WmiPdhTelemetryProvider(wmi, new FakePdhCounter(performance));
+
+        var reading = provider.ReadSnapshot().ProcessorPerformance;
+
+        Assert.Null(reading.Value);
+        Assert.Equal(ProviderAvailability.Sampling, reading.Availability);
+        Assert.Contains("N/A", reading.Detail, StringComparison.Ordinal);
+    }
+
     private static IReadOnlyDictionary<string, object?> Row(params (string Name, object? Value)[] values) =>
         values.ToDictionary(item => item.Name, item => item.Value, StringComparer.OrdinalIgnoreCase);
 

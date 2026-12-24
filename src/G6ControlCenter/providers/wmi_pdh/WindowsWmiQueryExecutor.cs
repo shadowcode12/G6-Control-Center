@@ -40,10 +40,12 @@ public sealed class WindowsWmiQueryExecutor : IWmiQueryExecutor
         catch (ManagementException ex)
         {
             var unsupported = ex.ErrorCode is ManagementStatus.InvalidClass or ManagementStatus.InvalidNamespace;
+            var accessDenied = ex.ErrorCode == ManagementStatus.AccessDenied;
             throw new WmiQueryException(
                 $"WMI query in {namespacePath} failed ({ex.ErrorCode}): {ex.Message}",
                 unsupported,
-                ex);
+                ex,
+                accessDenied);
         }
     }
 }

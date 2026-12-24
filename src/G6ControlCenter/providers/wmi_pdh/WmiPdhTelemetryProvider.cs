@@ -16,6 +16,16 @@ public sealed class WmiPdhTelemetryProvider(IWmiQueryExecutor wmi, IPdhPerforman
 
         var maxClock = ReadMaximumClockSpeed();
         var performance = pdh.Read();
+        if (performance.Value is double performancePercent &&
+            (!double.IsFinite(performancePercent) || performancePercent <= 0 || performancePercent > 300))
+        {
+            performance = new(
+                null,
+                "%",
+                ProviderAvailability.Sampling,
+                "Zero or out-of-range Processor Performance sample (valid range is up to 300%); display as N/A.");
+        }
+
         var thermal = ReadThermalZones();
         var clevoProbe = ProbeClevoGet();
         return new ReadOnlyTelemetrySnapshot(

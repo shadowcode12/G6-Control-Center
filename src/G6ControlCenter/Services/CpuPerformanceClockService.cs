@@ -96,7 +96,7 @@ public sealed class CpuPerformanceClockService : IDisposable
             value.CStatus is not (PdhStatusValidData or PdhStatusNewData) ||
             !double.IsFinite(value.DoubleValue) ||
             value.DoubleValue <= 0 ||
-            value.DoubleValue > 1000)
+            value.DoubleValue > 300)
         {
             StatusMessage = status != 0
                 ? $"PDH formatted value unavailable (0x{status:X8})."
@@ -107,7 +107,7 @@ public sealed class CpuPerformanceClockService : IDisposable
         var effectiveClockMHz = BaseClockMHz.Value * value.DoubleValue / 100.0;
         if (!double.IsFinite(effectiveClockMHz) ||
             effectiveClockMHz <= 0 ||
-            effectiveClockMHz > 10_000)
+            effectiveClockMHz > 30_000)
         {
             StatusMessage = "Windows returned an out-of-range Processor Performance value.";
             return null;
@@ -129,7 +129,7 @@ public sealed class CpuPerformanceClockService : IDisposable
             return (null, null);
 
         var frequencies = X86Base.CpuId(0x16, 0);
-        var baseMHz = frequencies.Eax > 0 && frequencies.Eax <= 10_000
+        var baseMHz = frequencies.Eax >= 100 && frequencies.Eax <= 10_000
             ? frequencies.Eax
             : (int?)null;
         var maxMHz = frequencies.Ebx > 0 && frequencies.Ebx <= 20_000

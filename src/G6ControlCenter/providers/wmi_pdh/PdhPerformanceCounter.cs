@@ -64,10 +64,10 @@ public sealed class PdhPerformanceCounter : IPdhPerformanceCounter
 
             if (value.CStatus is not (PdhStatusValidData or PdhStatusNewData) ||
                 !double.IsFinite(value.DoubleValue) ||
-                value.DoubleValue < 0 ||
-                value.DoubleValue > 1000)
+                value.DoubleValue <= 0 ||
+                value.DoubleValue > 300)
             {
-                return new(null, "%", ProviderAvailability.Sampling, "Waiting for a valid Processor Performance sample.");
+                return new(null, "%", ProviderAvailability.Sampling, "Zero or invalid Processor Performance sample; display as N/A.");
             }
 
             return new(value.DoubleValue, "%", ProviderAvailability.Available, CounterPath);

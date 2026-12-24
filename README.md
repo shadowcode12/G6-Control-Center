@@ -6,14 +6,18 @@ A Windows-first, independent control center for the GIGABYTE G6 KF. The active W
 
 ## Windows application
 
-### Current milestone: v0.5.0 — Read-only telemetry, capability model and OEM bridge discovery
+### Current milestone: v0.5.1 — Read-only telemetry, battery and display status, and navigation polish
 
 - WPF application using an MVVM-style structure.
 - CPU utilization through Windows `GetSystemTimes`.
-- A labelled effective CPU-frequency estimate from the Windows Processor Information `% Processor Performance` PDH counter and CPUID nominal/base MHz; this is a derived value, not a direct per-core clock sensor.
+- A labelled effective CPU-frequency estimate from CPUID leaf `0x16` and the Windows Processor Information `% Processor Performance` PDH counter, with `Win32_Processor.MaxClockSpeed` × PDH fallback when CPUID nominal MHz is unavailable; both are derived values, not direct per-core clock sensors.
+- Read-only battery telemetry through `GetSystemPowerStatus`, `CallNtPowerInformation(SystemBatteryState)`, and best-effort `ROOT\\WMI` `BatteryStaticData` designed-capacity data.
+- Battery charge, source, saver, time remaining, mWh capacities, signed rate, and wear are shown only when reported; denied or missing designed-capacity data is `N/A (requires elevation or not exposed)`.
+- Read-only active power-plan friendly name and primary display resolution/refresh rate through documented Windows APIs.
+- Workspace navigation with keyboard shortcuts, active styling, workspace scroll reset, and status-only Battery/Performance/Keyboard views.
 - CLV0001 Insyde bridge presence discovery through Windows Configuration Manager's device-interface list API. This confirms published-path discovery only; the app does not open the device or send IOCTL/ACPI/EC requests.
 - Explicit read-only capability model (`HardwareCapabilitySnapshot`) summarizing available telemetry, discovery-only interfaces, and blocked hardware-control writes.
-- Single-source-of-truth version metadata (`AppVersionInfo.BuildLabel` = `v0.5.0 · Read-only & OEM bridge`) aligned with `G6ControlCenter.csproj`.
+- Single-source-of-truth version metadata (`AppVersionInfo.BuildLabel` = `v0.5.1 · Read-only telemetry & UX polish`) aligned with `G6ControlCenter.csproj`.
 - Physical memory through `GlobalMemoryStatusEx`.
 - System drive capacity and usage through `DriveInfo`.
 - System uptime through `Environment.TickCount64`.
