@@ -25,6 +25,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ReadOnlyStatusViewModel ReadOnlyStatus { get; } = new();
     public BatteryTelemetryViewModel BatteryTelemetry { get; } = new();
     public DiagnosticsWorkspaceViewModel Diagnostics { get; } = new();
+    public OsControlViewModel OsControls { get; } = new();
     public SparklineSeriesViewModel CpuLoadSparkline { get; } = new();
     public SparklineSeriesViewModel GpuUtilizationSparkline { get; } = new();
     public SparklineSeriesViewModel GpuTemperatureSparkline { get; } = new();
@@ -164,7 +165,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         Workspace.Dashboard => "A lightweight foundation for a laptop-first control center.",
         Workspace.Monitoring => "Read-only system and sensor readings; unavailable sources stay clearly marked.",
-        Workspace.Performance => "Discovered telemetry and blocked controls. No tuning actions are available.",
+        Workspace.Performance => "Documented OS-native controls are reversible; OEM hardware writes remain blocked in Safe Mode.",
         Workspace.Battery => "Read-only Windows battery telemetry; charge-threshold writes remain blocked.",
         Workspace.GPU => "Driver-reported graphics telemetry. No GPU mode changes are available.",
         Workspace.Keyboard => "Keyboard status is not exposed; lighting writes and OEM DLL loading are disabled.",
@@ -175,7 +176,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         .Where(capability => capability.Id is
             "system.metrics" or "cpu.effective-clock" or "gpu.nvidia-telemetry" or
             "cpu.temperature" or "cpu.package-power" or "cooling.fan-rpm" or
-            "control.fan-curves" or "control.cpu-power-limits" or "control.gpu-mode")
+            "control.display-refresh-rate" or "control.windows-power-plan" or
+            "control.fan-curves" or "control.thermal-profile" or
+            "control.cpu-power-limits" or "control.gpu-mode")
+        .ToArray();
+    public IReadOnlyList<HardwareCapability> OemHardwareControls => Capabilities.Capabilities
+        .Where(capability => capability.Id is
+            "control.fan-curves" or "control.thermal-profile" or "control.battery-threshold" or
+            "control.gpu-mode" or "control.keyboard-lighting")
         .ToArray();
     public IReadOnlyList<HardwareCapability> BatteryCapabilities => Capabilities.Capabilities
         .Where(capability => capability.Id is "battery.telemetry" or "control.battery-threshold")
@@ -496,6 +504,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             isBatteryTelemetryAvailable: _isBatteryTelemetryAvailable);
         CapabilitySummary = Capabilities.Summary;
         OnPropertyChanged(nameof(PerformanceCapabilities));
+        OnPropertyChanged(nameof(OemHardwareControls));
         OnPropertyChanged(nameof(BatteryCapabilities));
         OnPropertyChanged(nameof(KeyboardCapabilities));
     }
@@ -572,6 +581,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Stop();
         ReadOnlyStatus.Dispose();
         BatteryTelemetry.Dispose();
+        OsControls.Dispose();
         _gpuPollingCts?.Dispose();
         _gpuPollingCts = null;
         _hardwarePollingCts?.Dispose();

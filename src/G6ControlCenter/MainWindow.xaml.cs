@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -23,6 +24,12 @@ public partial class MainWindow : Window
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e) => _viewModel.Start();
+
+    private void Window_Closing(object? sender, CancelEventArgs e)
+    {
+        if (!_viewModel.OsControls.RevertPendingDisplayOnShutdown())
+            e.Cancel = true;
+    }
 
     private void Window_Closed(object? sender, EventArgs e)
     {

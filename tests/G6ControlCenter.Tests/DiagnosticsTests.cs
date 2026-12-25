@@ -11,7 +11,7 @@ public sealed class DiagnosticsTests
     public void SummaryFormatter_ProducesAStablePlainTextSnapshot()
     {
         var summary = new DiagnosticSummaryData(
-            "v0.6.0 · Sparklines & Diagnostics",
+            "v0.7.0 · OS-Native Controls & Audit Log",
             false,
             "12% load; 4200 MHz clock; 54°C temperature",
             "NVIDIA; 68%; 71°C",
@@ -28,7 +28,7 @@ public sealed class DiagnosticsTests
             string.Join(Environment.NewLine,
             [
                 "G6 Control Center diagnostic summary",
-                "Build: v0.6.0 · Sparklines & Diagnostics",
+                "Build: v0.7.0 · OS-Native Controls & Audit Log",
                 "Elevated: No",
                 "CPU: 12% load; 4200 MHz clock; 54°C temperature",
                 "GPU: NVIDIA; 68%; 71°C",
@@ -75,6 +75,30 @@ public sealed class DiagnosticsTests
         finally
         {
             File.Delete(Path.Combine(logsDirectory, "hardware-sensors.log"));
+            Directory.Delete(logsDirectory);
+        }
+    }
+
+    [Fact]
+    public void DiagnosticsWorkspace_CanSelectTheControlAuditLog()
+    {
+        var logsDirectory = Path.Combine(Path.GetTempPath(), "G6ControlCenter.Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(logsDirectory);
+        try
+        {
+            File.WriteAllText(Path.Combine(logsDirectory, "control-audit.log"), "audit entry");
+            var viewModel = new DiagnosticsWorkspaceViewModel(new DiagnosticLogService(logsDirectory));
+
+            viewModel.SelectControlAuditLogCommand.Execute(null);
+
+            Assert.Equal(DiagnosticLogKind.ControlAudit, viewModel.SelectedLog);
+            Assert.True(viewModel.IsControlAuditLogSelected);
+            Assert.Equal("audit entry", viewModel.LogContent);
+            Assert.Contains("control-audit.log", viewModel.LogStatus, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(Path.Combine(logsDirectory, "control-audit.log"));
             Directory.Delete(logsDirectory);
         }
     }

@@ -6,11 +6,11 @@ A Windows-first, independent control center for the GIGABYTE G6 KF. The active W
 
 ## Windows application
 
-### Current milestone: v0.6.0 — Live telemetry sparklines and Diagnostics hub
+### Current milestone: v0.7.0 — OS-native controls and control audit log
 
 - WPF application using an MVVM-style structure.
 - Native WPF Monitoring sparklines keep up to 60 valid samples for CPU load, GPU utilization/temperature, and signed battery power rate. Missing/non-finite readings are skipped and never converted to zero; series show `N/A` or `Collecting samples...` until enough real samples exist.
-- Dedicated Diagnostics workspace (`Ctrl+7`) for WMI/PDH/ACPI thermal/CLEVO_GET and OEM adapter availability, CLV0001 interface discovery, optional driver-inventory findings, and read-only tails of `hardware-sensors.log` and `startup.log`.
+- Dedicated Diagnostics workspace (`Ctrl+7`) for WMI/PDH/ACPI thermal/CLEVO_GET and OEM adapter availability, CLV0001 interface discovery, optional driver-inventory findings, and read-only tails of `hardware-sensors.log`, `startup.log`, and `control-audit.log`.
 - Diagnostics utilities copy a plain-text telemetry/provider summary and open the existing logs folder; absent logs and inventories are reported without creating placeholder files.
 - The optional driver inventory is read from `%LOCALAPPDATA%\\G6ControlCenter\\Logs\\driver-inventory.json` and analyzed with the existing schema/loader. It is never collected from hardware by the Diagnostics workspace.
 - CPU utilization through Windows `GetSystemTimes`.
@@ -18,10 +18,15 @@ A Windows-first, independent control center for the GIGABYTE G6 KF. The active W
 - Read-only battery telemetry through `GetSystemPowerStatus`, `CallNtPowerInformation(SystemBatteryState)`, and best-effort `ROOT\\WMI` `BatteryStaticData` designed-capacity data.
 - Battery charge, source, saver, time remaining, mWh capacities, signed rate, and wear are shown only when reported; denied or missing designed-capacity data is `N/A (requires elevation or not exposed)`.
 - Read-only active power-plan friendly name and primary display resolution/refresh rate through documented Windows APIs.
-- Workspace navigation with keyboard shortcuts, active styling, workspace scroll reset, and status-only Battery/Performance/Keyboard views.
+- Primary-display refresh-rate selection dynamically enumerates and filters modes for the current width, height, and bits-per-pel. Each requested rate must pass `ChangeDisplaySettingsExW` with `CDS_TEST` before it is applied with `CDS_UPDATEREGISTRY`; unconfirmed changes revert after a mandatory 15-second countdown. Kept changes can be manually reverted during the current session.
+- Windows power plans are enumerated by `PowerEnumerate(ACCESS_SCHEME)` and `PowerReadFriendlyName`; switching uses `PowerSetActiveScheme` and verifies the active GUID with `PowerGetActiveScheme`. The previous plan is available for one-click restoration.
+- OS-native settings are labeled **OS-native · reversible** and are separate from OEM hardware capabilities. Display and power-plan controls invoke documented Windows settings APIs only after explicit user actions.
+- Timestamped OS-control audit entries are appended to `%LOCALAPPDATA%\\G6ControlCenter\\Logs\\control-audit.log` and are available as a third Diagnostics log tab.
+- Fan curve, thermal profile, battery charge limit, GPU mode and keyboard RGB remain visibly **Blocked · Safe Mode (hardware writes disabled)**. `OEM_BRIDGE_WRITES_ENABLED=false`; no OEM DLLs, CLV0001/AcpiBridge handles, IOCTLs, WMI methods, EC/SMBus/ACPI/HID writes are used.
+- Workspace navigation with keyboard shortcuts, active styling, workspace scroll reset, OS-native Performance controls, and status-only Battery/Keyboard views.
 - CLV0001 Insyde bridge presence discovery through Windows Configuration Manager's device-interface list API. This confirms published-path discovery only; the app does not open the device or send IOCTL/ACPI/EC requests.
-- Explicit read-only capability model (`HardwareCapabilitySnapshot`) summarizing available telemetry, discovery-only interfaces, and blocked hardware-control writes.
-- Single-source-of-truth version metadata (`AppVersionInfo.BuildLabel` = `v0.6.0 · Sparklines & Diagnostics`) aligned with `G6ControlCenter.csproj`.
+- Explicit capability model (`HardwareCapabilitySnapshot`) separating read-only telemetry, discovery-only interfaces, reversible OS-native controls, and blocked hardware-control writes.
+- Single-source-of-truth version metadata (`AppVersionInfo.BuildLabel` = `v0.7.0 · OS-Native Controls & Audit Log`) aligned with `G6ControlCenter.csproj`.
 - Physical memory through `GlobalMemoryStatusEx`.
 - System drive capacity and usage through `DriveInfo`.
 - System uptime through `Environment.TickCount64`.
@@ -68,7 +73,7 @@ The hardware sensor panel also displays the sensor library's current availabilit
 
 ## Safety boundaries
 
-The current application is monitoring-only. It does **not** write to EC/SMBus/ACPI/HID, change fan curves, set CPU power limits, switch GPU modes, or alter battery charge thresholds. It does not load OEM DLLs. LibreHardwareMonitor is used only for sensor discovery and read-only values. Some sensor providers may require elevated access; the application does not request Administrator privileges by default. Missing readings remain unavailable instead of being fabricated.
+The application allows explicit, reversible changes to Windows display refresh rate and Windows power plan through documented OS-native APIs. Display modes are pre-tested, require confirmation within 15 seconds, and automatically revert if unconfirmed; power-plan changes are verified and the previous plan can be restored. OS-control tests use mocked backends and never change the test host's settings. The app does **not** write to EC/SMBus/ACPI/HID, change fan curves or thermal profiles, set CPU power limits, switch OEM GPU modes, or alter battery charge thresholds. It does not load OEM DLLs, open CLV0001/AcpiBridge device handles, invoke WMI methods, or issue IOCTLs. `OEM_BRIDGE_WRITES_ENABLED` remains false. LibreHardwareMonitor is used only for sensor discovery and read-only values. Some sensor providers may require elevated access; the application does not request Administrator privileges by default. Missing readings remain unavailable instead of being fabricated.
 
 ### v0.1 read-only foundation
 

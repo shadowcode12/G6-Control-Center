@@ -70,8 +70,17 @@ public struct DEVMODEW
 
 public sealed class WindowsActivePowerPlanReader : IActivePowerPlanReader
 {
-    private const uint ErrorMoreData = 234;
-    private const uint MaximumBufferSize = 1024 * 1024;
+    private readonly IPowerPlanNativeMethods _nativeMethods;
+
+    public WindowsActivePowerPlanReader()
+        : this(new WindowsPowerPlanNativeMethods())
+    {
+    }
+
+    internal WindowsActivePowerPlanReader(IPowerPlanNativeMethods nativeMethods)
+    {
+        _nativeMethods = nativeMethods;
+    }
 
     public OperatingSystemStatusReading Read()
     {
@@ -83,27 +92,10 @@ public sealed class WindowsActivePowerPlanReader : IActivePowerPlanReader
                 return Unavailable($"PowerGetActiveScheme failed (0x{status:X8}).");
 
             var scheme = Marshal.PtrToStructure<Guid>(schemePointer);
-            uint bufferSize = 0;
-            status = PowerReadFriendlyName(IntPtr.Zero, ref scheme, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, ref bufferSize);
-            if ((status != 0 && status != ErrorMoreData) || bufferSize < sizeof(char) || bufferSize > MaximumBufferSize)
-                return Unavailable($"PowerReadFriendlyName size query failed (0x{status:X8}).");
-
-            var buffer = Marshal.AllocHGlobal((int)bufferSize);
-            try
-            {
-                status = PowerReadFriendlyName(IntPtr.Zero, ref scheme, IntPtr.Zero, IntPtr.Zero, buffer, ref bufferSize);
-                if (status != 0)
-                    return Unavailable($"PowerReadFriendlyName failed (0x{status:X8}).");
-
-                var name = Marshal.PtrToStringUni(buffer)?.TrimEnd('\0');
-                return string.IsNullOrWhiteSpace(name)
-                    ? Unavailable("Windows returned an empty active power-plan name.")
-                    : new OperatingSystemStatusReading(name, "Active power plan · PowerReadFriendlyName", true);
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(buffer);
-            }
+            var name = PowerPlanFriendlyNameReader.Read(scheme, _nativeMethods);
+            return name is null
+                ? Unavailable("PowerReadFriendlyName failed or returned an empty active power-plan name.")
+                : new OperatingSystemStatusReading(name, "Active power plan · PowerReadFriendlyName", true);
         }
         catch (DllNotFoundException)
         {
@@ -125,15 +117,6 @@ public sealed class WindowsActivePowerPlanReader : IActivePowerPlanReader
 
     [DllImport("powrprof.dll")]
     private static extern uint PowerGetActiveScheme(IntPtr userRootPowerKey, out IntPtr activePolicyGuid);
-
-    [DllImport("powrprof.dll")]
-    private static extern uint PowerReadFriendlyName(
-        IntPtr rootPowerKey,
-        ref Guid schemeGuid,
-        IntPtr subGroupOfPowerSettingsGuid,
-        IntPtr powerSettingGuid,
-        IntPtr buffer,
-        ref uint bufferSize);
 
     [DllImport("kernel32.dll")]
     private static extern IntPtr LocalFree(IntPtr memory);

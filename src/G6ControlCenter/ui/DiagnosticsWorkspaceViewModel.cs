@@ -28,12 +28,16 @@ public sealed class DiagnosticsWorkspaceViewModel : ObservableObject
         SelectStartupLogCommand = new RelayCommand(
             _ => SelectLog(DiagnosticLogKind.Startup),
             _ => true);
+        SelectControlAuditLogCommand = new RelayCommand(
+            _ => SelectLog(DiagnosticLogKind.ControlAudit),
+            _ => true);
         RefreshCommand = new RelayCommand(_ => Refresh(), _ => true);
     }
 
     public DiagnosticLogKind SelectedLog { get => _selectedLog; private set => SetProperty(ref _selectedLog, value); }
     public bool IsHardwareSensorsLogSelected => SelectedLog == DiagnosticLogKind.HardwareSensors;
     public bool IsStartupLogSelected => SelectedLog == DiagnosticLogKind.Startup;
+    public bool IsControlAuditLogSelected => SelectedLog == DiagnosticLogKind.ControlAudit;
     public string LogContent { get => _logContent; private set => SetProperty(ref _logContent, value); }
     public string LogStatus { get => _logStatus; private set => SetProperty(ref _logStatus, value); }
     public string LogsDirectory => _logService.LogsDirectory;
@@ -42,6 +46,7 @@ public sealed class DiagnosticsWorkspaceViewModel : ObservableObject
     public IReadOnlyList<InventoryFinding> DriverInventoryFindings { get => _driverInventoryFindings; private set => SetProperty(ref _driverInventoryFindings, value); }
     public ICommand SelectHardwareSensorsLogCommand { get; }
     public ICommand SelectStartupLogCommand { get; }
+    public ICommand SelectControlAuditLogCommand { get; }
     public ICommand RefreshCommand { get; }
 
     public void Refresh()
@@ -57,6 +62,7 @@ public sealed class DiagnosticsWorkspaceViewModel : ObservableObject
             SelectedLog = logKind;
             OnPropertyChanged(nameof(IsHardwareSensorsLogSelected));
             OnPropertyChanged(nameof(IsStartupLogSelected));
+            OnPropertyChanged(nameof(IsControlAuditLogSelected));
         }
         RefreshLog();
     }

@@ -5,7 +5,8 @@ namespace G6ControlCenter.Services;
 public enum DiagnosticLogKind
 {
     HardwareSensors,
-    Startup
+    Startup,
+    ControlAudit
 }
 
 public sealed record DiagnosticLogResult(string FileName, string Content, bool Exists, string Status);
@@ -32,6 +33,7 @@ public sealed class DiagnosticLogService
         {
             DiagnosticLogKind.HardwareSensors => "hardware-sensors.log",
             DiagnosticLogKind.Startup => "startup.log",
+            DiagnosticLogKind.ControlAudit => "control-audit.log",
             _ => throw new ArgumentOutOfRangeException(nameof(logKind), logKind, "Unknown diagnostic log.")
         };
         var path = Path.Combine(LogsDirectory, fileName);

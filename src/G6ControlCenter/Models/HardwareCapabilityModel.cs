@@ -5,8 +5,8 @@ namespace G6ControlCenter.Models;
 /// </summary>
 public static class AppVersionInfo
 {
-    public const string Version = "0.6.0";
-    public const string Milestone = "Sparklines & Diagnostics";
+    public const string Version = "0.7.0";
+    public const string Milestone = "OS-Native Controls & Audit Log";
     public const string DisplayVersion = $"v{Version}";
     public const string BuildLabel = $"v{Version} · {Milestone}";
 }
@@ -15,6 +15,7 @@ public enum CapabilityAccess
 {
     ReadOnly,
     DiscoveryOnly,
+    OsNativeReversible,
     Disabled
 }
 
@@ -27,8 +28,7 @@ public enum CapabilityStatus
 }
 
 /// <summary>
-/// Describes a single telemetry, discovery, or hardware-control capability.
-/// Write-capable features remain disabled in this build.
+/// Describes telemetry, discovery, reversible OS-native controls, and blocked hardware controls.
 /// </summary>
 public sealed record HardwareCapability(
     string Id,
@@ -38,11 +38,18 @@ public sealed record HardwareCapability(
     string Source,
     string Detail)
 {
-    public bool IsWriteEnabled => false;
+    public bool IsWriteEnabled =>
+        Access == CapabilityAccess.OsNativeReversible && Status == CapabilityStatus.Available;
+    public string AccessLabel => Access switch
+    {
+        CapabilityAccess.OsNativeReversible => "OS-native · reversible",
+        CapabilityAccess.Disabled => "Blocked · Safe Mode (hardware writes disabled)",
+        _ => Access.ToString()
+    };
 }
 
 /// <summary>
-/// Read-only capability inventory reflecting the current safety boundary.
+/// Capability inventory separates reversible OS settings from OEM hardware writes.
 /// Hardware writes are unconditionally disabled until exact G6 KF protocols are validated.
 /// </summary>
 public sealed record HardwareCapabilitySnapshot(
@@ -55,11 +62,14 @@ public sealed record HardwareCapabilitySnapshot(
     public int ReadOnlyCount => Capabilities.Count(c =>
         c.Access is CapabilityAccess.ReadOnly or CapabilityAccess.DiscoveryOnly);
 
+    public int ReversibleControlCount => Capabilities.Count(c =>
+        c.Access == CapabilityAccess.OsNativeReversible);
+
     public int DisabledWriteCount => Capabilities.Count(c =>
         c.Access == CapabilityAccess.Disabled);
 
     public string Summary =>
-        $"{ReadOnlyCount} read-only/discovery · {DisabledWriteCount} controls disabled";
+        $"{ReadOnlyCount} read-only/discovery · {ReversibleControlCount} OS-native reversible · {DisabledWriteCount} hardware controls disabled";
 
     public static HardwareCapabilitySnapshot Create(
         bool isClv0001Published = false,
@@ -71,6 +81,20 @@ public sealed record HardwareCapabilitySnapshot(
     {
         var capabilities = new HardwareCapability[]
         {
+            new(
+                Id: "control.display-refresh-rate",
+                Name: "Display refresh rate",
+                Access: CapabilityAccess.OsNativeReversible,
+                Status: CapabilityStatus.Available,
+                Source: "Documented user32.dll display settings APIs",
+                Detail: "OS-native · reversible; supported modes are tested before applying and unconfirmed changes revert after 15 seconds."),
+            new(
+                Id: "control.windows-power-plan",
+                Name: "Windows power plan",
+                Access: CapabilityAccess.OsNativeReversible,
+                Status: CapabilityStatus.Available,
+                Source: "Documented powrprof.dll power scheme APIs",
+                Detail: "OS-native · reversible; active scheme changes are verified and the previous plan can be restored."),
             new(
                 Id: "system.metrics",
                 Name: "System metrics",
@@ -132,32 +156,39 @@ public sealed record HardwareCapabilitySnapshot(
                     : "Device-interface path not currently detected."),
             new(
                 Id: "control.fan-curves",
-                Name: "Fan control",
+                Name: "Fan Curve",
                 Access: CapabilityAccess.Disabled,
                 Status: CapabilityStatus.Blocked,
                 Source: "Unvalidated OEM protocol",
-                Detail: "Disabled until exact G6 KF command IDs, safe bounds, and rollback are verified."),
+                Detail: "Blocked · Safe Mode (hardware writes disabled)."),
+            new(
+                Id: "control.thermal-profile",
+                Name: "Thermal Profile",
+                Access: CapabilityAccess.Disabled,
+                Status: CapabilityStatus.Blocked,
+                Source: "Unvalidated OEM protocol",
+                Detail: "Blocked · Safe Mode (hardware writes disabled)."),
             new(
                 Id: "control.cpu-power-limits",
                 Name: "CPU power limits",
                 Access: CapabilityAccess.Disabled,
                 Status: CapabilityStatus.Blocked,
                 Source: "Unvalidated OEM protocol",
-                Detail: "Disabled; no MSR, EC, or firmware power-limit writes are performed."),
+                Detail: "Blocked · Safe Mode (hardware writes disabled); no MSR, EC, or firmware power-limit writes are performed."),
             new(
                 Id: "control.gpu-mode",
-                Name: "GPU mode switching",
+                Name: "GPU Mode",
                 Access: CapabilityAccess.Disabled,
                 Status: CapabilityStatus.Blocked,
                 Source: "Unvalidated OEM protocol",
-                Detail: "Disabled; no MUX or driver mode writes are performed."),
+                Detail: "Blocked · Safe Mode (hardware writes disabled); no MUX or driver mode writes are performed."),
             new(
                 Id: "control.battery-threshold",
-                Name: "Battery charge threshold",
+                Name: "Battery Charge Limit",
                 Access: CapabilityAccess.Disabled,
                 Status: CapabilityStatus.Blocked,
                 Source: "Unvalidated OEM protocol",
-                Detail: "Disabled; FlexiCharger firmware protocol is not yet verified."),
+                Detail: "Blocked · Safe Mode (hardware writes disabled); FlexiCharger firmware protocol is not verified."),
             new(
                 Id: "battery.telemetry",
                 Name: "Battery telemetry",
@@ -176,11 +207,11 @@ public sealed record HardwareCapabilitySnapshot(
                 Detail: "Keyboard lighting and device status are not currently exposed."),
             new(
                 Id: "control.keyboard-lighting",
-                Name: "Keyboard lighting",
+                Name: "Keyboard RGB",
                 Access: CapabilityAccess.Disabled,
                 Status: CapabilityStatus.Blocked,
                 Source: "Unverified OEM protocol",
-                Detail: "No keyboard lighting changes are available; OEM DLL loading and hardware writes remain disabled."),
+                Detail: "Blocked · Safe Mode (hardware writes disabled); OEM DLL loading is disabled."),
             new(
                 Id: "control.oem-io",
                 Name: "CLV0001 IOCTL / WMI / EC / ACPI writes",
