@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using G6ControlCenter.ViewModels;
 using G6ControlCenter.UI;
@@ -28,4 +29,17 @@ public partial class MainWindow : Window
         _scrollResetHandler.Dispose();
         _viewModel.Dispose();
     }
+
+    private void DiagnosticLogRefresh_Click(object sender, RoutedEventArgs e) => ScrollDiagnosticLogToEnd();
+
+    private void DiagnosticLogTextBox_TextChanged(object sender, TextChangedEventArgs e) => ScrollDiagnosticLogToEnd();
+
+    private void DiagnosticLogTextBox_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true)
+            ScrollDiagnosticLogToEnd();
+    }
+
+    private void ScrollDiagnosticLogToEnd() =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(DiagnosticLogTextBox.ScrollToEnd));
 }

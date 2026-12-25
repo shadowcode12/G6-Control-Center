@@ -85,6 +85,14 @@
                     <Setter Property="Background" Value="#26351E" />
                     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                 </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding DataContext.ActiveWorkspace, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="{x:Static ui:Workspace.Diagnostics}" />
+                        <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static ui:Workspace.Diagnostics}" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Background" Value="#26351E" />
+                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                </MultiDataTrigger>
             </Style.Triggers>
         </Style>
         <Style x:Key="DashboardMonitoringVisibility" TargetType="FrameworkElement">
@@ -128,10 +136,26 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
-        <Style x:Key="MonitoringStatusVisibility" TargetType="FrameworkElement">
+        <Style x:Key="MonitoringOnlyVisibility" TargetType="FrameworkElement">
             <Setter Property="Visibility" Value="Collapsed" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.Monitoring}">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="DiagnosticsOnlyVisibility" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.Diagnostics}">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="DiagnosticsStatusVisibility" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.Diagnostics}">
                     <Setter Property="Visibility" Value="Visible" />
                 </DataTrigger>
             </Style.Triggers>
@@ -160,6 +184,78 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="DiagnosticsPageVisibility" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.Diagnostics}">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="DiagnosticActionButton" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource SurfaceAltBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="BorderBrush" Value="#2A3948" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              RecognizesAccessKey="True" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#243140" />
+                    <Setter Property="BorderBrush" Value="#3A4A5B" />
+                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#1D291A" />
+                    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                    <Setter Property="Opacity" Value="0.6" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="DiagnosticLogTabButton" TargetType="Button" BasedOn="{StaticResource DiagnosticActionButton}">
+            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+            <Setter Property="Padding" Value="10,6" />
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="HardwareSensors" />
+                        <Condition Binding="{Binding Diagnostics.IsHardwareSensorsLogSelected}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Background" Value="#26351E" />
+                    <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Startup" />
+                        <Condition Binding="{Binding Diagnostics.IsStartupLogSelected}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Background" Value="#26351E" />
+                    <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
         <DataTemplate x:Key="CapabilityStatusCard">
             <Border Background="{StaticResource SurfaceBrush}" CornerRadius="12" Padding="16" Margin="0,0,12,12" Width="290">
                 <StackPanel>
@@ -178,6 +274,7 @@
         <KeyBinding Key="D4" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Battery}" />
         <KeyBinding Key="D5" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.GPU}" />
         <KeyBinding Key="D6" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Keyboard}" />
+        <KeyBinding Key="D7" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Diagnostics}" />
     </Window.InputBindings>
     <Grid>
         <Grid.ColumnDefinitions>
@@ -219,6 +316,9 @@
                     <Button Style="{StaticResource WorkspaceNavigationButton}" Tag="{x:Static ui:Workspace.Keyboard}" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Keyboard}" AutomationProperties.Name="Keyboard workspace">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="⌨" Foreground="{StaticResource AccentBrush}" FontSize="15" Margin="0,0,12,0" /><TextBlock Text="Keyboard" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="13" /></StackPanel>
                     </Button>
+                    <Button Style="{StaticResource WorkspaceNavigationButton}" Tag="{x:Static ui:Workspace.Diagnostics}" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Diagnostics}" AutomationProperties.Name="Diagnostics workspace">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="⌕" Foreground="{StaticResource AccentBrush}" FontSize="17" Margin="0,0,12,0" /><TextBlock Text="Diagnostics" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="13" /></StackPanel>
+                    </Button>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom">
                     <Border Background="{StaticResource SurfaceBrush}" CornerRadius="12" Padding="13" Margin="0,0,0,12">
@@ -249,6 +349,54 @@
                     </Border>
                 </Grid>
 
+                <Border Style="{StaticResource MonitoringOnlyVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="16" Padding="18" Margin="0,0,0,20">
+                    <StackPanel>
+                        <TextBlock Text="LIVE SPARKLINES" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,12" />
+                        <UniformGrid Columns="2">
+                            <Border Style="{StaticResource MetricCard}">
+                                <StackPanel>
+                                    <TextBlock Text="CPU LOAD HISTORY" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Text="{Binding CpuLoadSparkline.ValueText}" FontSize="22" FontWeight="SemiBold" Margin="0,8,0,8" />
+                                    <Canvas Width="360" Height="52" ClipToBounds="True">
+                                        <Polyline Points="{Binding CpuLoadSparkline.Points}" Stroke="{StaticResource AccentBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                    </Canvas>
+                                    <TextBlock Text="{Binding CpuLoadSparkline.StatusText}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource MetricCard}">
+                                <StackPanel>
+                                    <TextBlock Text="GPU UTILIZATION HISTORY" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Text="{Binding GpuUtilizationSparkline.ValueText}" FontSize="22" FontWeight="SemiBold" Margin="0,8,0,8" />
+                                    <Canvas Width="360" Height="52" ClipToBounds="True">
+                                        <Polyline Points="{Binding GpuUtilizationSparkline.Points}" Stroke="{StaticResource AccentBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                    </Canvas>
+                                    <TextBlock Text="{Binding GpuUtilizationSparkline.StatusText}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource MetricCard}">
+                                <StackPanel>
+                                    <TextBlock Text="GPU TEMPERATURE HISTORY" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Text="{Binding GpuTemperatureSparkline.ValueText}" FontSize="22" FontWeight="SemiBold" Margin="0,8,0,8" />
+                                    <Canvas Width="360" Height="52" ClipToBounds="True">
+                                        <Polyline Points="{Binding GpuTemperatureSparkline.Points}" Stroke="{StaticResource AccentBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                    </Canvas>
+                                    <TextBlock Text="{Binding GpuTemperatureSparkline.StatusText}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource MetricCard}">
+                                <StackPanel>
+                                    <TextBlock Text="BATTERY POWER RATE HISTORY" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Text="{Binding BatteryPowerRateSparkline.ValueText}" FontSize="22" FontWeight="SemiBold" Margin="0,8,0,8" />
+                                    <Canvas Width="360" Height="52" ClipToBounds="True">
+                                        <Polyline Points="{Binding BatteryPowerRateSparkline.Points}" Stroke="{StaticResource AccentBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                    </Canvas>
+                                    <TextBlock Text="{Binding BatteryPowerRateSparkline.StatusText}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+
                 <Border Style="{StaticResource CompactStatusVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="16" Padding="18" Margin="0,0,0,20">
                     <StackPanel>
                         <Grid Margin="0,0,0,12">
@@ -276,7 +424,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Style="{StaticResource MonitoringStatusVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="16" Padding="18" Margin="0,0,0,20">
+                <Border Style="{StaticResource DiagnosticsStatusVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="16" Padding="18" Margin="0,0,0,20">
                     <StackPanel>
                         <TextBlock Text="PROVIDER &amp; ADAPTER INVENTORY" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,12" />
                         <UniformGrid Columns="2" Margin="0,0,0,10">
@@ -451,11 +599,6 @@
                             <TextBlock Text="HARDWARE CONTROL" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
                             <TextBlock Text="Controls are being mapped to your exact G6 hardware." FontSize="15" FontWeight="SemiBold" Margin="0,8,0,5" />
                             <TextBlock Text="Fan, thermal, EC and power-profile writes remain disabled until the device interface is verified." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" MaxWidth="650" />
-                            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                <TextBlock Text="CLV0001 INSYDE BRIDGE" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding OemBridgeValue}" FontSize="11" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="12,0,0,0" VerticalAlignment="Center" />
-                            </StackPanel>
-                            <TextBlock Text="{Binding OemBridgeDetail}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0" TextWrapping="Wrap" MaxWidth="650" />
                             <TextBlock Text="{Binding CapabilitySummary}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="650" />
                         </StackPanel>
                         <Border Grid.Column="1" Background="#27351F" CornerRadius="10" Padding="12,8" VerticalAlignment="Center" Margin="20,0,0,0">
@@ -486,6 +629,7 @@
                                 </StackPanel>
                             </Border>
                         </UniformGrid>
+
                         <ItemsControl ItemsSource="{Binding PerformanceCapabilities}" ItemTemplate="{StaticResource CapabilityStatusCard}">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         </ItemsControl>
@@ -549,6 +693,52 @@
                         <ItemsControl ItemsSource="{Binding KeyboardCapabilities}" ItemTemplate="{StaticResource CapabilityStatusCard}">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource DiagnosticsPageVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="18" Padding="22" Margin="0,0,16,0">
+                    <StackPanel>
+                        <TextBlock Text="DIAGNOSTICS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                        <TextBlock Text="Read-only diagnostics hub" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5" />
+                        <TextBlock Text="Provider discovery and local logs only. No device handles, OEM DLLs, WMI methods, or hardware writes are used." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
+                            <Button Content="Copy Diagnostic Summary" Style="{StaticResource DiagnosticActionButton}" Command="{Binding CopyDiagnosticSummaryCommand}" Padding="12,7" Margin="0,0,10,0" />
+                            <Button Content="Open Logs Folder" Style="{StaticResource DiagnosticActionButton}" Command="{Binding OpenLogsFolderCommand}" Padding="12,7" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding DiagnosticActionStatus}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
+                        <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="10" Padding="14" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="CLV0001 DEVICE-INTERFACE DISCOVERY" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                <TextBlock Text="{Binding OemBridgeValue}" FontSize="15" FontWeight="SemiBold" Margin="0,7,0,3" />
+                                <TextBlock Text="{Binding OemBridgeDetail}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="DRIVER-INVENTORY FINDINGS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                        <TextBlock Text="{Binding Diagnostics.DriverInventoryStatus}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,6,0,8" />
+                        <ItemsControl ItemsSource="{Binding Diagnostics.DriverInventoryFindings}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="8" Padding="10,8" Margin="0,0,0,7">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Severity}" FontSize="10" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Code}" FontSize="9" Foreground="{StaticResource AccentBrush}" Margin="0,3,0,0" />
+                                            <TextBlock Text="{Binding Detail}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="Inventory JSON path (optional)" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,14" />
+                        <TextBlock Text="{Binding Diagnostics.DriverInventoryPath}" FontSize="10" FontFamily="Consolas" TextWrapping="Wrap" Margin="0,0,0,18" />
+                        <Grid Margin="0,0,0,8">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="hardware-sensors.log" Tag="HardwareSensors" Style="{StaticResource DiagnosticLogTabButton}" Command="{Binding Diagnostics.SelectHardwareSensorsLogCommand}" Margin="0,0,8,0" />
+                                <Button Content="startup.log" Tag="Startup" Style="{StaticResource DiagnosticLogTabButton}" Command="{Binding Diagnostics.SelectStartupLogCommand}" Margin="0,0,8,0" />
+                                <Button Content="Refresh" Style="{StaticResource DiagnosticLogTabButton}" Command="{Binding Diagnostics.RefreshCommand}" Click="DiagnosticLogRefresh_Click" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding Diagnostics.LogStatus}" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="10" Foreground="{StaticResource MutedBrush}" />
+                        </Grid>
+                        <TextBox x:Name="DiagnosticLogTextBox" Text="{Binding Diagnostics.LogContent, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Height="280" Background="#0C1218" Foreground="#C5D0DC" BorderBrush="#2A3948" FontFamily="Consolas" FontSize="10" Padding="10" TextChanged="DiagnosticLogTextBox_TextChanged" IsVisibleChanged="DiagnosticLogTextBox_IsVisibleChanged" />
                     </StackPanel>
                 </Border>
 

@@ -34,7 +34,7 @@ public sealed class SystemMetricsService
             SampledAt: DateTimeOffset.Now);
     }
 
-    private double ReadCpuUsage()
+    private double? ReadCpuUsage()
     {
         if (!GetSystemTimes(out var idleTime, out var kernelTime, out var userTime))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "GetSystemTimes failed.");
@@ -48,7 +48,7 @@ public sealed class SystemMetricsService
             _previousIdle = idle;
             _previousKernel = kernel;
             _previousUser = user;
-            return 0;
+            return null;
         }
 
         var idleDelta = idle - _previousIdle.Value;
@@ -60,7 +60,7 @@ public sealed class SystemMetricsService
         _previousKernel = kernel;
         _previousUser = user;
 
-        if (total == 0) return 0;
+        if (total == 0) return null;
         var busy = total > idleDelta ? total - idleDelta : 0;
         return Math.Clamp(busy * 100d / total, 0d, 100d);
     }

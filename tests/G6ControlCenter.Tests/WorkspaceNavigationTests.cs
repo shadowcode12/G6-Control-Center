@@ -17,6 +17,9 @@ public sealed class WorkspaceNavigationTests
         Assert.True(command.CanExecute(Workspace.Battery));
         command.Execute(Workspace.Battery);
         Assert.Equal(Workspace.Battery, state.ActiveWorkspace);
+        Assert.True(command.CanExecute(Workspace.Diagnostics));
+        command.Execute(Workspace.Diagnostics);
+        Assert.Equal(Workspace.Diagnostics, state.ActiveWorkspace);
 
         Assert.False(command.CanExecute("Battery"));
         Assert.False(command.CanExecute((Workspace)int.MaxValue));
@@ -45,8 +48,11 @@ public sealed class WorkspaceNavigationTests
 
         state.NavigateTo(Workspace.Performance);
         state.NavigateTo(Workspace.Battery);
+        state.NavigateTo(Workspace.Diagnostics);
+        state.NavigateTo(Workspace.Diagnostics);
         state.NavigateTo(Workspace.Battery);
 
-        Assert.Equal(2, resetCount);
+        Assert.Equal(4, resetCount);
+        Assert.Equal(Workspace.Battery, state.ActiveWorkspace);
     }
 }

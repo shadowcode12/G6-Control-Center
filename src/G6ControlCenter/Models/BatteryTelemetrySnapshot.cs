@@ -30,4 +30,5 @@ public sealed record BatteryTelemetrySnapshot(
     string RemainingCapacity,
     string ChargeRate,
     string DesignedCapacity,
-    string WearPercentage);
+    string WearPercentage,
+    double? ChargeRateMilliwatts);

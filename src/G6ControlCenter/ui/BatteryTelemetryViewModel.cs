@@ -25,6 +25,7 @@ public sealed class BatteryTelemetryViewModel : ObservableObject, IDisposable
     private string _fullChargeCapacity = "N/A";
     private string _remainingCapacity = "N/A";
     private string _chargeRate = "N/A";
+    private double? _chargeRateWatts;
     private string _designedCapacity = "N/A (requires elevation or not exposed)";
     private string _wearPercentage = "N/A (requires elevation or not exposed)";
 
@@ -38,8 +39,10 @@ public sealed class BatteryTelemetryViewModel : ObservableObject, IDisposable
     public string FullChargeCapacity { get => _fullChargeCapacity; private set => SetProperty(ref _fullChargeCapacity, value); }
     public string RemainingCapacity { get => _remainingCapacity; private set => SetProperty(ref _remainingCapacity, value); }
     public string ChargeRate { get => _chargeRate; private set => SetProperty(ref _chargeRate, value); }
+    public double? ChargeRateWatts { get => _chargeRateWatts; private set => SetProperty(ref _chargeRateWatts, value); }
     public string DesignedCapacity { get => _designedCapacity; private set => SetProperty(ref _designedCapacity, value); }
     public string WearPercentage { get => _wearPercentage; private set => SetProperty(ref _wearPercentage, value); }
+    public event Action<double?, string>? ChargeRateSampled;
 
     public void Start()
     {
@@ -78,6 +81,8 @@ public sealed class BatteryTelemetryViewModel : ObservableObject, IDisposable
                 FullChargeCapacity = "N/A";
                 RemainingCapacity = "N/A";
                 ChargeRate = "N/A";
+                ChargeRateWatts = null;
+                ChargeRateSampled?.Invoke(null, ChargeRate);
                 DesignedCapacity = "N/A (requires elevation or not exposed)";
                 WearPercentage = "N/A (requires elevation or not exposed)";
             });
@@ -96,6 +101,10 @@ public sealed class BatteryTelemetryViewModel : ObservableObject, IDisposable
         FullChargeCapacity = snapshot.FullChargeCapacity;
         RemainingCapacity = snapshot.RemainingCapacity;
         ChargeRate = snapshot.ChargeRate;
+        ChargeRateWatts = snapshot.ChargeRateMilliwatts is double rateMilliwatts
+            ? rateMilliwatts / 1000
+            : null;
+        ChargeRateSampled?.Invoke(ChargeRateWatts, ChargeRate);
         DesignedCapacity = snapshot.DesignedCapacity;
         WearPercentage = snapshot.WearPercentage;
     }

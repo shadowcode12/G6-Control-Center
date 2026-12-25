@@ -124,7 +124,8 @@ public sealed class BatteryTelemetryService(
             remainingCapacity,
             chargeRate,
             designedText,
-            wearText);
+            wearText,
+            noBatteryReported ? null : chargeRateValue);
     }
 
     private static double? ReadCapacity(uint? value) =>

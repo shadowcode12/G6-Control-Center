@@ -1,3 +1,8 @@
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
 using G6ControlCenter.Infrastructure;
@@ -15,14 +20,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly InsydeBridgeDiscoveryService _bridgeDiscovery = new();
     private readonly WorkspaceNavigationState _workspaceNavigation = new();
     private readonly RelayCommand _navigateWorkspaceCommand;
+    private readonly RelayCommand _copyDiagnosticSummaryCommand;
+    private readonly RelayCommand _openLogsFolderCommand;
     public ReadOnlyStatusViewModel ReadOnlyStatus { get; } = new();
     public BatteryTelemetryViewModel BatteryTelemetry { get; } = new();
+    public DiagnosticsWorkspaceViewModel Diagnostics { get; } = new();
+    public SparklineSeriesViewModel CpuLoadSparkline { get; } = new();
+    public SparklineSeriesViewModel GpuUtilizationSparkline { get; } = new();
+    public SparklineSeriesViewModel GpuTemperatureSparkline { get; } = new();
+    public SparklineSeriesViewModel BatteryPowerRateSparkline { get; } = new();
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly DispatcherTimer _timer;
     private CancellationTokenSource? _gpuPollingCts;
     private CancellationTokenSource? _hardwarePollingCts;
     private bool _isRunning;
     private string _status = "Ready · read-only monitoring";
+    private string _diagnosticActionStatus = string.Empty;
     private string _lastUpdated = "Waiting for first sample…";
     private string _cpuValue = "—";
     private string _memoryValue = "—";
@@ -75,10 +88,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(WorkspaceEyebrow));
             OnPropertyChanged(nameof(WorkspaceTitle));
             OnPropertyChanged(nameof(WorkspaceSubtitle));
+            if (ActiveWorkspace == Workspace.Diagnostics)
+                Diagnostics.Refresh();
         };
         _navigateWorkspaceCommand = new RelayCommand(
             parameter => _workspaceNavigation.NavigateTo((Workspace)parameter!),
             parameter => parameter is Workspace workspace && Enum.IsDefined(workspace));
+        _copyDiagnosticSummaryCommand = new RelayCommand(_ => CopyDiagnosticSummary(), _ => true);
+        _openLogsFolderCommand = new RelayCommand(_ => OpenLogsFolder(), _ => true);
+        BatteryTelemetry.ChargeRateSampled += (value, displayValue) =>
+            BatteryPowerRateSparkline.Record(value, displayValue);
         BatteryTelemetry.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(BatteryTelemetryViewModel.IsAvailable))
@@ -116,6 +135,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string FooterStatus => $"{Status}  ·  {LastUpdated}";
     public Workspace ActiveWorkspace => _workspaceNavigation.ActiveWorkspace;
     public ICommand NavigateWorkspaceCommand => _navigateWorkspaceCommand;
+    public ICommand CopyDiagnosticSummaryCommand => _copyDiagnosticSummaryCommand;
+    public ICommand OpenLogsFolderCommand => _openLogsFolderCommand;
+    public string DiagnosticActionStatus { get => _diagnosticActionStatus; private set => SetProperty(ref _diagnosticActionStatus, value); }
     public string WorkspaceEyebrow => ActiveWorkspace switch
     {
         Workspace.Dashboard => "SYSTEM OVERVIEW",
@@ -124,6 +146,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Workspace.Battery => "BATTERY",
         Workspace.GPU => "GRAPHICS PROCESSOR",
         Workspace.Keyboard => "KEYBOARD",
+        Workspace.Diagnostics => "DIAGNOSTICS",
         _ => throw new InvalidOperationException($"Unknown workspace: {ActiveWorkspace}")
     };
     public string WorkspaceTitle => ActiveWorkspace switch
@@ -134,6 +157,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Workspace.Battery => "Battery status",
         Workspace.GPU => "Graphics processor telemetry",
         Workspace.Keyboard => "Keyboard capabilities",
+        Workspace.Diagnostics => "Diagnostics hub",
         _ => throw new InvalidOperationException($"Unknown workspace: {ActiveWorkspace}")
     };
     public string WorkspaceSubtitle => ActiveWorkspace switch
@@ -144,6 +168,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Workspace.Battery => "Read-only Windows battery telemetry; charge-threshold writes remain blocked.",
         Workspace.GPU => "Driver-reported graphics telemetry. No GPU mode changes are available.",
         Workspace.Keyboard => "Keyboard status is not exposed; lighting writes and OEM DLL loading are disabled.",
+        Workspace.Diagnostics => "Read-only provider inventory, local logs, and safe diagnostic utilities.",
         _ => throw new InvalidOperationException($"Unknown workspace: {ActiveWorkspace}")
     };
     public IReadOnlyList<HardwareCapability> PerformanceCapabilities => Capabilities.Capabilities
@@ -232,8 +257,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         try
         {
             SystemSnapshot snapshot = _metrics.ReadSnapshot();
-            CpuUsage = snapshot.CpuUsagePercent;
-            CpuValue = $"{snapshot.CpuUsagePercent:0}%";
+            CpuUsage = snapshot.CpuUsagePercent ?? 0;
+            CpuValue = snapshot.CpuUsagePercent is double cpuUsage
+                ? $"{cpuUsage:0}%"
+                : "N/A";
+            CpuLoadSparkline.Record(snapshot.CpuUsagePercent, CpuValue);
             MemoryUsage = snapshot.MemoryUsagePercent;
             MemoryValue = $"{snapshot.MemoryUsagePercent:0}%";
             MemoryDetail = $"{snapshot.MemoryUsedGiB:0.0} GB used of {snapshot.MemoryTotalGiB:0.0} GB";
@@ -275,6 +303,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
+            CpuLoadSparkline.Record(null, "N/A");
             Status = "Telemetry error · see diagnostics";
             LastUpdated = ex.GetType().Name + ": " + ex.Message;
         }
@@ -422,6 +451,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             GpuTemperatureDetail = "No temperature reading received";
             GpuMemoryDetail = "No dedicated VRAM reading received";
             GpuPowerDetail = "No power reading received";
+            GpuUtilizationSparkline.Record(null, "N/A");
+            GpuTemperatureSparkline.Record(null, "N/A");
             return;
         }
 
@@ -432,6 +463,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         GpuPowerValue = TelemetryFormatter.FormatMetric(snapshot.PowerWatts, "0.0", " W");
         GpuUsageDetail = snapshot.Name;
         GpuTemperatureDetail = "Driver-reported GPU core temperature";
+        GpuUtilizationSparkline.Record(snapshot.UtilizationPercent, GpuUsageValue);
+        GpuTemperatureSparkline.Record(snapshot.TemperatureC, GpuTemperatureValue);
 
         if (snapshot.MemoryUsedMiB is double usedMiB &&
             snapshot.MemoryTotalMiB is double totalMiB &&
@@ -465,6 +498,73 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(PerformanceCapabilities));
         OnPropertyChanged(nameof(BatteryCapabilities));
         OnPropertyChanged(nameof(KeyboardCapabilities));
+    }
+
+    private void CopyDiagnosticSummary()
+    {
+        var providers = ReadOnlyStatus.Providers
+            .Select(provider => new DiagnosticProviderState(provider.Name, provider.Availability.ToString()))
+            .Append(new DiagnosticProviderState("NVIDIA telemetry", _isNvidiaAvailable ? "Available" : "Unavailable"))
+            .Append(new DiagnosticProviderState("Hardware sensors", _hardwareSensorStatus))
+            .Append(new DiagnosticProviderState("Battery telemetry", BatteryTelemetry.IsAvailable ? "Available" : "Unavailable"))
+            .ToArray();
+        var summary = new DiagnosticSummaryData(
+            BuildLabel,
+            IsProcessElevated(),
+            $"{CpuValue} load; {CpuClockValue} clock; {CpuTemperatureValue} temperature",
+            $"{GpuName}; {GpuUsageValue}; {GpuTemperatureValue}",
+            $"{BatteryTelemetry.ChargePercent} charge; {BatteryTelemetry.ChargeRate}",
+            $"{ReadOnlyStatus.PrimaryDisplayResolution}; {ReadOnlyStatus.PrimaryDisplayRefreshRate}",
+            ReadOnlyStatus.ActivePowerPlan,
+            $"{OemBridgeValue} — {OemBridgeDetail}",
+            providers);
+
+        try
+        {
+            Clipboard.SetText(DiagnosticSummaryFormatter.Format(summary));
+            DiagnosticActionStatus = "Diagnostic summary copied to clipboard.";
+        }
+        catch (ExternalException ex)
+        {
+            DiagnosticActionStatus = $"Could not copy diagnostic summary: {ex.Message}";
+        }
+        catch (InvalidOperationException ex)
+        {
+            DiagnosticActionStatus = $"Could not copy diagnostic summary: {ex.Message}";
+        }
+    }
+
+    private void OpenLogsFolder()
+    {
+        if (!Directory.Exists(Diagnostics.LogsDirectory))
+        {
+            DiagnosticActionStatus = "Logs folder does not exist yet.";
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = Diagnostics.LogsDirectory,
+                UseShellExecute = true
+            });
+            DiagnosticActionStatus = "Opened logs folder.";
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            DiagnosticActionStatus = $"Could not open logs folder: {ex.Message}";
+        }
+        catch (InvalidOperationException ex)
+        {
+            DiagnosticActionStatus = $"Could not open logs folder: {ex.Message}";
+        }
+    }
+
+    private static bool IsProcessElevated()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
     public void Dispose()

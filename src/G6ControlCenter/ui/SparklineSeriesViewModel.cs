@@ -1,0 +1,58 @@
+using System.Windows;
+using System.Windows.Media;
+using G6ControlCenter.Infrastructure;
+using G6ControlCenter.Services;
+
+namespace G6ControlCenter.UI;
+
+public sealed class SparklineSeriesViewModel : ObservableObject
+{
+    private const double Width = 360;
+    private const double Height = 52;
+    private readonly RollingHistoryBuffer _history;
+    private PointCollection _points = [];
+    private string _valueText = "N/A";
+    private string _statusText = "Collecting samples...";
+
+    public SparklineSeriesViewModel(int capacity = 60) =>
+        _history = new RollingHistoryBuffer(capacity);
+
+    public PointCollection Points
+    {
+        get => _points;
+        private set => SetProperty(ref _points, value);
+    }
+
+    public string ValueText
+    {
+        get => _valueText;
+        private set => SetProperty(ref _valueText, value);
+    }
+
+    public string StatusText
+    {
+        get => _statusText;
+        private set => SetProperty(ref _statusText, value);
+    }
+
+    public int SampleCount => _history.Count;
+
+    public void Record(double? value, string displayValue)
+    {
+        var isAvailable = value is double sample && double.IsFinite(sample) && _history.Add(sample);
+        if (!isAvailable)
+        {
+            ValueText = "N/A";
+            StatusText = "N/A";
+        }
+        else
+        {
+            ValueText = displayValue;
+            StatusText = _history.Count < 2 ? "Collecting samples..." : $"{_history.Count} samples";
+        }
+
+        Points = new PointCollection(_history.GetNormalizedPoints(Width, Height)
+            .Select(point => new Point(point.X, point.Y)));
+        OnPropertyChanged(nameof(SampleCount));
+    }
+}

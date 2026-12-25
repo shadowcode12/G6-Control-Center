@@ -6,9 +6,13 @@ A Windows-first, independent control center for the GIGABYTE G6 KF. The active W
 
 ## Windows application
 
-### Current milestone: v0.5.1 — Read-only telemetry, battery and display status, and navigation polish
+### Current milestone: v0.6.0 — Live telemetry sparklines and Diagnostics hub
 
 - WPF application using an MVVM-style structure.
+- Native WPF Monitoring sparklines keep up to 60 valid samples for CPU load, GPU utilization/temperature, and signed battery power rate. Missing/non-finite readings are skipped and never converted to zero; series show `N/A` or `Collecting samples...` until enough real samples exist.
+- Dedicated Diagnostics workspace (`Ctrl+7`) for WMI/PDH/ACPI thermal/CLEVO_GET and OEM adapter availability, CLV0001 interface discovery, optional driver-inventory findings, and read-only tails of `hardware-sensors.log` and `startup.log`.
+- Diagnostics utilities copy a plain-text telemetry/provider summary and open the existing logs folder; absent logs and inventories are reported without creating placeholder files.
+- The optional driver inventory is read from `%LOCALAPPDATA%\\G6ControlCenter\\Logs\\driver-inventory.json` and analyzed with the existing schema/loader. It is never collected from hardware by the Diagnostics workspace.
 - CPU utilization through Windows `GetSystemTimes`.
 - A labelled effective CPU-frequency estimate from CPUID leaf `0x16` and the Windows Processor Information `% Processor Performance` PDH counter, with `Win32_Processor.MaxClockSpeed` × PDH fallback when CPUID nominal MHz is unavailable; both are derived values, not direct per-core clock sensors.
 - Read-only battery telemetry through `GetSystemPowerStatus`, `CallNtPowerInformation(SystemBatteryState)`, and best-effort `ROOT\\WMI` `BatteryStaticData` designed-capacity data.
@@ -17,7 +21,7 @@ A Windows-first, independent control center for the GIGABYTE G6 KF. The active W
 - Workspace navigation with keyboard shortcuts, active styling, workspace scroll reset, and status-only Battery/Performance/Keyboard views.
 - CLV0001 Insyde bridge presence discovery through Windows Configuration Manager's device-interface list API. This confirms published-path discovery only; the app does not open the device or send IOCTL/ACPI/EC requests.
 - Explicit read-only capability model (`HardwareCapabilitySnapshot`) summarizing available telemetry, discovery-only interfaces, and blocked hardware-control writes.
-- Single-source-of-truth version metadata (`AppVersionInfo.BuildLabel` = `v0.5.1 · Read-only telemetry & UX polish`) aligned with `G6ControlCenter.csproj`.
+- Single-source-of-truth version metadata (`AppVersionInfo.BuildLabel` = `v0.6.0 · Sparklines & Diagnostics`) aligned with `G6ControlCenter.csproj`.
 - Physical memory through `GlobalMemoryStatusEx`.
 - System drive capacity and usage through `DriveInfo`.
 - System uptime through `Environment.TickCount64`.

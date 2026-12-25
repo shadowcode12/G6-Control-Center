@@ -14,7 +14,7 @@ public sealed class HardwareCapabilityModelTests
             isCpuPackagePowerAvailable: true,
             isFanRpmAvailable: true);
 
-        Assert.Equal("0.5.1", snapshot.Version);
+        Assert.Equal("0.6.0", snapshot.Version);
         Assert.Equal(AppVersionInfo.Version, snapshot.Version);
         Assert.Equal("SAFE MODE", snapshot.SafetyModeLabel);
         Assert.False(snapshot.HardwareWritesEnabled);
@@ -56,11 +56,11 @@ public sealed class HardwareCapabilityModelTests
     }
 
     [Fact]
-    public void AppVersionInfo_MatchesExpectedV051Labels()
+    public void AppVersionInfo_MatchesExpectedV060Labels()
     {
-        Assert.Equal("0.5.1", AppVersionInfo.Version);
-        Assert.Equal("v0.5.1", AppVersionInfo.DisplayVersion);
-        Assert.Equal("v0.5.1 · Read-only telemetry & UX polish", AppVersionInfo.BuildLabel);
+        Assert.Equal("0.6.0", AppVersionInfo.Version);
+        Assert.Equal("v0.6.0", AppVersionInfo.DisplayVersion);
+        Assert.Equal("v0.6.0 · Sparklines & Diagnostics", AppVersionInfo.BuildLabel);
     }
 
     [Fact]

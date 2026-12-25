@@ -9,7 +9,8 @@ public enum Workspace
     Performance,
     Battery,
     GPU,
-    Keyboard
+    Keyboard,
+    Diagnostics
 }
 
 public sealed class WorkspaceNavigationState : ObservableObject

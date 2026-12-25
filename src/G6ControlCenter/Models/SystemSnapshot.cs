@@ -5,7 +5,7 @@ namespace G6ControlCenter.Models;
 /// Temperatures, fan RPM and EC values are deliberately not fabricated here.
 /// </summary>
 public sealed record SystemSnapshot(
-    double CpuUsagePercent,
+    double? CpuUsagePercent,
     double MemoryUsagePercent,
     double MemoryUsedGiB,
     double MemoryTotalGiB,
