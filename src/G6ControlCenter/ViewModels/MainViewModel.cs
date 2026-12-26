@@ -22,6 +22,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly InsydeBridgeDiscoveryService _bridgeDiscovery = new();
     private readonly Clv0001ReadOnlyTelemetryProvider _clv0001Telemetry = new();
     private readonly IControlAuditLog _controlAuditLog;
+    private readonly IUserPreferencesService _preferencesService;
     private readonly WorkspaceNavigationState _workspaceNavigation = new();
     private readonly RelayCommand _navigateWorkspaceCommand;
     private readonly RelayCommand _copyDiagnosticSummaryCommand;
@@ -96,6 +97,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _clv0001TelemetryDetail = "Waiting for the whitelisted telemetry response.";
     private string _oemBridgeValue = "Checking…";
     private string _oemBridgeDetail = "CLV0001 Insyde device interface";
+    private bool _minimizeToTrayOnClose = true;
+    private bool _isMinimizedToTray;
+    private bool _trayAvailable;
     private bool _isClv0001Published;
     private bool _isClv0001TelemetryAvailable;
     private bool _isNvidiaAvailable;
@@ -109,11 +113,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _fallbackCpuTemperatureSource = "Not exposed";
 
     public MainViewModel()
+        : this(new JsonUserPreferencesService(), new JsonFanPresetService())
     {
+    }
+
+    public MainViewModel(
+        IUserPreferencesService preferencesService,
+        IFanPresetService presetService)
+    {
+        _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
+        _minimizeToTrayOnClose = _preferencesService.Load().MinimizeToTrayOnClose;
         _controlAuditLog = new FileControlAuditLog();
         FanControl = new Clv0001FanControlViewModel(
             new Clv0001FanControlService(_clv0001Telemetry, _controlAuditLog),
-            _controlAuditLog);
+            _controlAuditLog,
+            presetService ?? throw new ArgumentNullException(nameof(presetService)));
         OsControls = new OsControlViewModel(auditLog: _controlAuditLog);
         FanControl.PropertyChanged += (_, args) =>
         {
@@ -155,7 +169,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         };
         FanControl.PropertyChanged += (_, args) =>
         {
-            if (args.PropertyName is nameof(FanControl.ModeBadge) or nameof(FanControl.StatusMessage))
+            if (args.PropertyName is nameof(FanControl.ModeBadge) or nameof(FanControl.StatusMessage) or nameof(FanControl.ActivePresetName))
             {
                 OnPropertyChanged(nameof(SafetyModeLabel));
                 OnPropertyChanged(nameof(DiagnosticProviderInventory));
@@ -237,7 +251,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             "clv0001-fan-control",
             "CLV0001 Fan Control",
             FanControl.IsAvailable ? ProviderAvailability.Available : ProviderAvailability.Unavailable,
-            $"{FanControl.DiagnosticStatus} · Mode={FanControl.ModeBadge}"))
+            FanControl.DiagnosticStatus))
         .ToArray();
     public IReadOnlyList<HardwareCapability> OemHardwareControls => Capabilities.Capabilities
         .Where(capability => capability.Id is
@@ -310,6 +324,43 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public HardwareCapabilitySnapshot Capabilities { get => _capabilities; private set => SetProperty(ref _capabilities, value); }
     public string OemBridgeValue { get => _oemBridgeValue; private set => SetProperty(ref _oemBridgeValue, value); }
     public string OemBridgeDetail { get => _oemBridgeDetail; private set => SetProperty(ref _oemBridgeDetail, value); }
+    public bool MinimizeToTrayOnClose
+    {
+        get => _minimizeToTrayOnClose;
+        set
+        {
+            if (!SetProperty(ref _minimizeToTrayOnClose, value))
+                return;
+
+            _preferencesService.Save(new UserPreferences { MinimizeToTrayOnClose = value });
+            OnPropertyChanged(nameof(TrayStateLabel));
+        }
+    }
+    public bool IsMinimizedToTray
+    {
+        get => _isMinimizedToTray;
+        set
+        {
+            if (SetProperty(ref _isMinimizedToTray, value))
+                OnPropertyChanged(nameof(TrayStateLabel));
+        }
+    }
+    public bool IsTrayAvailable
+    {
+        get => _trayAvailable;
+        set
+        {
+            if (SetProperty(ref _trayAvailable, value))
+                OnPropertyChanged(nameof(TrayStateLabel));
+        }
+    }
+    public string TrayStateLabel => !_trayAvailable
+        ? "Unavailable"
+        : _isMinimizedToTray
+            ? "Minimized to tray"
+            : _minimizeToTrayOnClose
+                ? "Active (visible · close to tray on)"
+                : "Active (visible · close to tray off)";
 
     public void Start()
     {
@@ -610,9 +661,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         GpuFanDutyValue = snapshot is null ? "Unavailable" : $"{snapshot.GpuFanDutyPercent}%";
         CpuFanRpmSparkline.Record(snapshot?.CpuFanRpm, CpuFanRpmValue);
         GpuFanRpmSparkline.Record(snapshot?.GpuFanRpm, GpuFanRpmValue);
-        GpuEcTemperatureValue = snapshot?.GpuEcTempC is double temperature
-            ? $"{temperature:0}°C"
-            : "Unavailable";
+        GpuEcTemperatureValue = TelemetryFormatter.FormatGpuEcTemperature(
+            snapshot?.GpuEcTempC,
+            _isNvidiaAvailable);
         FanControl.UpdateLiveTemperatures(
             snapshot?.CpuTempC,
             snapshot?.GpuEcTempC,
@@ -621,10 +672,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(Clv0001LiveSummary));
     }
 
+    private void UpdateGpuEcTemperature()
+    {
+        GpuEcTemperatureValue = TelemetryFormatter.FormatGpuEcTemperature(
+            _clv0001Snapshot?.GpuEcTempC,
+            _isNvidiaAvailable);
+        OnPropertyChanged(nameof(Clv0001LiveSummary));
+    }
+
     private void ApplyGpuSnapshot(GpuSnapshot snapshot)
     {
         GpuStatus = snapshot.StatusMessage;
         _isNvidiaAvailable = snapshot.IsAvailable;
+        UpdateGpuEcTemperature();
         UpdateCapabilities();
 
         if (!snapshot.IsAvailable)
@@ -743,7 +803,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             $"{ReadOnlyStatus.PrimaryDisplayResolution}; {ReadOnlyStatus.PrimaryDisplayRefreshRate}",
             ReadOnlyStatus.ActivePowerPlan,
             $"{OemBridgeValue} — {OemBridgeDetail}",
-            providers);
+            providers,
+            ActivePreset: FanControl.ActivePresetName,
+            TrayState: TrayStateLabel,
+            PresetsPath: FanControl.PresetsPath);
         return DiagnosticSummaryFormatter.BuildDiagnosticSummary(summary);
     }
 

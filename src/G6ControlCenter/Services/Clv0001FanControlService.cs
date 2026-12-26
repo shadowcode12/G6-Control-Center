@@ -18,6 +18,7 @@ public interface IClv0001FanControlService
     string StatusMessage { get; }
     string FactoryTableSummary { get; }
     string ModeBadge { get; }
+    Clv0001SensorSnapshot? LastReadbackSnapshot { get; }
     void SetUnlocked(bool unlocked);
     void SetAutoRevertOnExit(bool enabled);
     Task<Clv0001FanControlOperationResult> InitializeAsync(CancellationToken cancellationToken = default);
@@ -41,6 +42,8 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
 {
     private readonly object _gate = new();
     private readonly object _initializeGate = new();
+    private readonly object _queueGate = new();
+    private Task _operationTail = Task.CompletedTask;
     private readonly IClv0001FanControlChannel _channel;
     private readonly IControlAuditLog _auditLog;
     private bool _initialized;
@@ -53,6 +56,7 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
     private Clv0001FanMode _currentMode = Clv0001FanMode.Automatic;
     private int _currentIncrementPercent;
     private Clv0001FactoryFanTable _factoryFanTable = new(2, FanCurveProfile.Default, FanCurveProfile.Default);
+    private Clv0001SensorSnapshot? _lastReadbackSnapshot;
     private string _statusMessage = "Locked (Safe Mode) · waiting for CLV0001";
     private string _factoryTableSummary = "Factory fan table not loaded; safe defaults are active.";
 
@@ -73,6 +77,7 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
     public Clv0001FactoryFanTable FactoryFanTable { get { lock (_gate) return _factoryFanTable; } }
     public string StatusMessage { get { lock (_gate) return _statusMessage; } }
     public string FactoryTableSummary { get { lock (_gate) return _factoryTableSummary; } }
+    public Clv0001SensorSnapshot? LastReadbackSnapshot { get { lock (_gate) return _lastReadbackSnapshot; } }
     public string ModeBadge
     {
         get
@@ -228,6 +233,7 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
                 return SetFailure($"Automatic mode is active, but applying the current increment failed: {incrementResult.Message}");
         }
 
+        ReadBackTelemetry();
         _statusMessage = $"Armed · {ModeBadge} active";
         return new Clv0001FanControlOperationResult(true, _statusMessage);
     }
@@ -245,6 +251,7 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
             return SetFailure(result.Message);
 
         _currentIncrementPercent = percent;
+        ReadBackTelemetry();
         _statusMessage = $"Armed · {ModeBadge} active";
         return new Clv0001FanControlOperationResult(true, _statusMessage);
     }
@@ -278,6 +285,7 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
 
         _currentMode = Clv0001FanMode.Custom;
         _modeStateKnown = true;
+        ReadBackTelemetry();
         _statusMessage = "Armed · Custom fan curves active";
         return new Clv0001FanControlOperationResult(true, _statusMessage);
     }
@@ -314,8 +322,20 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
         }
 
         _hasSessionOverride = false;
+        ReadBackTelemetry();
         _statusMessage = "Locked · Automatic mode restored";
         return new Clv0001FanControlOperationResult(true, _statusMessage);
+    }
+
+    private void ReadBackTelemetry()
+    {
+        var readback = _channel.ReadCommand(Clv0001TelemetryPacketParser.ReadOnlyCommandId);
+        if (readback.Succeeded &&
+            readback.Payload is not null &&
+            Clv0001TelemetryPacketParser.TryParseTelemetryPayload(readback.Payload, out var snapshot))
+        {
+            _lastReadbackSnapshot = snapshot;
+        }
     }
 
     private Clv0001IoctlResult WriteIncrement(int percent, ControlAction completionAction)
@@ -375,15 +395,23 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
 
     private Task<Clv0001FanControlOperationResult> RunOperation(
         Func<Clv0001FanControlOperationResult> operation,
-        CancellationToken cancellationToken) =>
-        Task.Run(() =>
+        CancellationToken cancellationToken)
+    {
+        lock (_queueGate)
         {
-            Clv0001FanControlOperationResult result;
-            lock (_gate)
-                result = operation();
-            StateChanged?.Invoke(this, EventArgs.Empty);
-            return result;
-        }, cancellationToken);
+            var next = _operationTail.ContinueWith(_ =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                Clv0001FanControlOperationResult result;
+                lock (_gate)
+                    result = operation();
+                StateChanged?.Invoke(this, EventArgs.Empty);
+                return result;
+            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            _operationTail = next.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            return next;
+        }
+    }
 
     private static string FormatCurve(FanCurveProfile curve) =>
         $"{curve.T0}°C/{curve.D0}%→{curve.T1}°C/{curve.D1}%→{curve.T2}°C/{curve.D2}%→100°C/100%";

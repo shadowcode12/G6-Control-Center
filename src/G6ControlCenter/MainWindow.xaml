@@ -992,7 +992,62 @@
                                 <CheckBox Content="Auto-revert to Automatic on exit" IsChecked="{Binding FanControl.AutoRevertOnExit, Mode=TwoWay}"
                                           IsEnabled="{Binding FanControl.IsAvailable}" Foreground="{StaticResource TextBrush}" Margin="0,12,0,0" />
                                 <TextBlock Text="{Binding FanControl.AutoRevertDescription}" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                                <CheckBox Content="Minimize to tray on close" IsChecked="{Binding MinimizeToTrayOnClose, Mode=TwoWay}"
+                                          Foreground="{StaticResource TextBrush}" Margin="0,8,0,0" />
                                 <TextBlock Text="{Binding FanControl.FactoryTableSummary}" FontSize="9" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="9" Padding="11" Margin="0,10,0,4">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding FanControl.ActivePresetName, StringFormat=Active: {0}}" FontSize="9" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                                            <TextBlock Text="FAN PRESETS · JSON" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox Grid.Column="0" ItemsSource="{Binding FanControl.Presets}"
+                                                      SelectedItem="{Binding FanControl.SelectedPreset, Mode=TwoWay}"
+                                                      Style="{StaticResource DarkComboBox}" Margin="0,0,8,0">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                            <TextBlock Text="{Binding Mode, StringFormat=  ·  {0}}" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
+                                            <Button Grid.Column="1" Content="Apply Preset" Style="{StaticResource DiagnosticActionButton}"
+                                                    Command="{Binding FanControl.ApplyPresetCommand}"
+                                                    IsEnabled="{Binding FanControl.CanApplyPreset}" Padding="10,6" Margin="0,0,6,0" />
+                                            <Button Grid.Column="2" Content="Reset Factory" Style="{StaticResource DiagnosticActionButton}"
+                                                    Command="{Binding FanControl.ResetFactoryPresetsCommand}"
+                                                    IsEnabled="{Binding FanControl.CanResetFactoryPresets}" Padding="10,6" Margin="0,0,6,0" />
+                                            <Button Grid.Column="3" Content="Delete" Style="{StaticResource DiagnosticActionButton}"
+                                                    Command="{Binding FanControl.DeletePresetCommand}"
+                                                    IsEnabled="{Binding FanControl.CanDeletePreset}" Padding="10,6" />
+                                        </Grid>
+                                        <Grid Margin="0,8,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox Grid.Column="0" Text="{Binding FanControl.NewPresetName, UpdateSourceTrigger=PropertyChanged}"
+                                                     Background="#101720" Foreground="{StaticResource TextBrush}"
+                                                     BorderBrush="#2A3948" BorderThickness="1" Padding="8,5" FontSize="11"
+                                                     CaretBrush="{StaticResource AccentBrush}" Margin="0,0,8,0"
+                                                     AutomationProperties.Name="New preset name" />
+                                            <Button Grid.Column="1" Content="Save Current" Style="{StaticResource DiagnosticActionButton}"
+                                                    Command="{Binding FanControl.SaveCurrentPresetCommand}"
+                                                    IsEnabled="{Binding FanControl.CanSavePreset}" Padding="10,6" />
+                                        </Grid>
+                                        <TextBlock Text="Presets are saved locally in presets.json (no NVRAM writes). Applying requires Armed mode."
+                                                   FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
                                 <UniformGrid Columns="3" Margin="0,2,0,0">
                                     <Button Tag="{x:Static models:Clv0001FanMode.Automatic}" Content="Automatic"
                                             Style="{StaticResource FanModeButton}" Command="{Binding FanControl.AutomaticModeCommand}"
@@ -1338,6 +1393,18 @@
                                 <TextBlock Text="{Binding FanControl.DiagnosticStatus}" FontSize="15" FontWeight="SemiBold" Margin="0,7,0,3" />
                                 <TextBlock Text="{Binding FanControl.StatusMessage}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding FanControl.FactoryTableSummary}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,7,0,0" />
+                                <UniformGrid Columns="2" Margin="0,9,0,0">
+                                    <StackPanel Margin="0,0,10,0">
+                                        <TextBlock Text="ACTIVE PRESET" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding FanControl.ActivePresetName}" FontSize="11" Margin="0,3,0,0" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="SYSTEM TRAY STATE" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding TrayStateLabel}" FontSize="11" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </UniformGrid>
+                                <TextBlock Text="PRESETS FILE" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,8,0,0" />
+                                <TextBlock Text="{Binding FanControl.PresetsPath}" FontSize="9" FontFamily="Consolas" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
                                 <TextBlock Text="RECENT CONTROL-AUDIT.LOG ENTRIES" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,10,0,0" />
                                 <TextBlock Text="{Binding FanControl.AuditEntries}" FontSize="9" FontFamily="Consolas" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,5,0,0" />
                             </StackPanel>

@@ -60,8 +60,9 @@ public sealed class Clv0001FanControlServiceTests
         Assert.True(service.HasSessionOverride);
         Assert.Equal(Clv0001FanMode.Maximum, service.CurrentMode);
         Assert.Equal("Maximum", service.ModeBadge);
-        Assert.Equal(new[] { "Read:13", "Mode:Maximum" }, channel.Calls);
+        Assert.Equal(new[] { "Read:13", "Mode:Maximum", "Read:12" }, channel.Calls);
         Assert.Equal(new[] { ControlAction.Requested, ControlAction.Applied }, audit.Entries.Select(entry => entry.Action));
+        Assert.NotNull(service.LastReadbackSnapshot);
 
         var reverted = await service.AutoRevertOnShutdownAsync();
         Assert.True(reverted.Succeeded);
@@ -69,7 +70,7 @@ public sealed class Clv0001FanControlServiceTests
         Assert.Equal(Clv0001FanMode.Automatic, service.CurrentMode);
         Assert.Equal(0, service.CurrentIncrementPercent);
         Assert.Equal(
-            new[] { "Read:13", "Mode:Maximum", "Mode:Automatic", "Increment:0" },
+            new[] { "Read:13", "Mode:Maximum", "Read:12", "Mode:Automatic", "Increment:0", "Read:12" },
             channel.Calls);
         Assert.Contains(audit.Entries, entry =>
             entry.ControlType == "CLV0001 fan mode" && entry.Action == ControlAction.AutoReverted);
@@ -124,9 +125,12 @@ public sealed class Clv0001FanControlServiceTests
                 "Read:13",
                 "Mode:Automatic",
                 "Increment:0",
+                "Read:12",
                 "Increment:30",
+                "Read:12",
                 "Curve",
-                "Mode:Custom"
+                "Mode:Custom",
+                "Read:12"
             },
             channel.Calls);
     }
@@ -148,7 +152,7 @@ public sealed class Clv0001FanControlServiceTests
 
         Assert.True(result.Succeeded);
         Assert.Equal(
-            new[] { "Mode:Automatic", "Increment:25" },
+            new[] { "Mode:Automatic", "Increment:25", "Read:12" },
             channel.Calls);
         Assert.Equal(
             new[]

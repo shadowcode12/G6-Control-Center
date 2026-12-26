@@ -60,6 +60,45 @@ public sealed class DiagnosticsTests
         Assert.DoesNotContain("{Binding", summary, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(20.0, false, "N/A (dGPU gated)")]
+    [InlineData(null, false, "N/A (dGPU gated)")]
+    [InlineData(42.0, false, "42°C")]
+    [InlineData(20.0, true, "20°C")]
+    [InlineData(null, true, "Unavailable")]
+    public void FormatGpuEcTemperature_GuardsGatedIgpuReadings(
+        double? rawTemp,
+        bool isNvidiaAvailable,
+        string expected)
+    {
+        Assert.Equal(expected, TelemetryFormatter.FormatGpuEcTemperature(rawTemp, isNvidiaAvailable));
+    }
+
+    [Fact]
+    public void SummaryFormatter_IncludesV100PresetTrayAndPresetsPathWhenProvided()
+    {
+        var summary = new DiagnosticSummaryData(
+            "v1.0.0 · G6 Control Center",
+            true,
+            "55°C",
+            "GPU EC Temp N/A (dGPU gated)",
+            "80%",
+            "1920 × 1080; 165 Hz",
+            "Balanced",
+            "Detected",
+            [new DiagnosticProviderState("CLV0001 Fan Control", "Locked (Safe Mode)")],
+            ActivePreset: "Silent Study",
+            TrayState: "Minimized to tray",
+            PresetsPath: @"C:\Users\Test\AppData\Local\G6ControlCenter\presets.json");
+
+        var formatted = DiagnosticSummaryFormatter.Format(summary);
+
+        Assert.Contains("Active preset: Silent Study", formatted, StringComparison.Ordinal);
+        Assert.Contains("Tray state: Minimized to tray", formatted, StringComparison.Ordinal);
+        Assert.Contains(@"Presets path: C:\Users\Test\AppData\Local\G6ControlCenter\presets.json", formatted, StringComparison.Ordinal);
+        Assert.Contains("N/A (dGPU gated)", formatted, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void BuildDiagnosticSummary_ContainsClv0001ProviderExactlyOnce()
     {

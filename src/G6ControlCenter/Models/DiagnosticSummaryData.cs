@@ -11,4 +11,7 @@ public sealed record DiagnosticSummaryData(
     string Display,
     string PowerPlan,
     string Clv0001Discovery,
-    IReadOnlyList<DiagnosticProviderState> Providers);
+    IReadOnlyList<DiagnosticProviderState> Providers,
+    string? ActivePreset = null,
+    string? TrayState = null,
+    string? PresetsPath = null);

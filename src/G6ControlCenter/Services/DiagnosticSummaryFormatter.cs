@@ -48,9 +48,17 @@ public static class DiagnosticSummaryFormatter
             $"Battery: {summary.Battery}",
             $"Display: {summary.Display}",
             $"Power plan: {summary.PowerPlan}",
-            $"CLV0001 discovery: {summary.Clv0001Discovery}",
-            "Provider states:"
+            $"CLV0001 discovery: {summary.Clv0001Discovery}"
         };
+
+        if (!string.IsNullOrWhiteSpace(summary.ActivePreset))
+            lines.Add($"Active preset: {summary.ActivePreset}");
+        if (!string.IsNullOrWhiteSpace(summary.TrayState))
+            lines.Add($"Tray state: {summary.TrayState}");
+        if (!string.IsNullOrWhiteSpace(summary.PresetsPath))
+            lines.Add($"Presets path: {summary.PresetsPath}");
+
+        lines.Add("Provider states:");
 
         lines.AddRange(summary.Providers.Count == 0
             ? ["  No provider states collected."]

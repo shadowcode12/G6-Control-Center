@@ -11,11 +11,30 @@ public partial class App : Application
         "G6ControlCenter", "Logs");
 
     private static readonly string LogFile = Path.Combine(LogDirectory, "startup.log");
+    private static int _shutdownInProgress;
+
+    public static bool IsShutdownInProgress => Volatile.Read(ref _shutdownInProgress) != 0;
+
+    public static void MarkShutdownInProgress() =>
+        Interlocked.Exchange(ref _shutdownInProgress, 1);
+
+    public static void ClearShutdownInProgress()
+    {
+        if (Current?.Dispatcher.HasShutdownStarted == true)
+            return;
+
+        Interlocked.Exchange(ref _shutdownInProgress, 0);
+    }
+
+    public static void LogLifecycleException(string context, Exception ex) =>
+        WriteLog($"LIFECYCLE EXCEPTION ({context}): {ex}");
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        Interlocked.Exchange(ref _shutdownInProgress, 0);
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+        SessionEnding += OnSessionEnding;
 
         WriteLog("------------------------------------------------------------");
         WriteLog($"Startup entered. Version={System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version}");
@@ -25,8 +44,19 @@ public partial class App : Application
         base.OnStartup(e);
     }
 
+    private void OnSessionEnding(object? sender, SessionEndingCancelEventArgs e)
+    {
+        MarkShutdownInProgress();
+        WriteLog($"Windows session ending ({e.ReasonSessionEnding}); requesting full exit with auto-revert.");
+        if (MainWindow is MainWindow mainWindow)
+            mainWindow.RequestFullExit();
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        MarkShutdownInProgress();
+        if (MainWindow is MainWindow mainWindow)
+            mainWindow.DisposeTrayIconSafely();
         WriteLog($"Application exiting. ExitCode={e.ApplicationExitCode}");
         base.OnExit(e);
     }
@@ -34,6 +64,22 @@ public partial class App : Application
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         WriteLog("DISPATCHER EXCEPTION: " + e.Exception);
+
+        var closingOrShuttingDown =
+            IsShutdownInProgress ||
+            Dispatcher.HasShutdownStarted ||
+            Dispatcher.HasShutdownFinished ||
+            MainWindow is MainWindow { IsClosingOrClosed: true };
+
+        if (closingOrShuttingDown)
+        {
+            WriteLog("Suppressing UI Error dialog because window close or application shutdown is already in progress.");
+            if (MainWindow is MainWindow mainWindow)
+                mainWindow.DisposeTrayIconSafely();
+            e.Handled = true;
+            return;
+        }
+
         MessageBox.Show(
             $"An unexpected UI error occurred.\n\n{e.Exception.GetType().Name}: {e.Exception.Message}\n\nLog: {LogFile}",
             "G6 Control Center - UI Error",
