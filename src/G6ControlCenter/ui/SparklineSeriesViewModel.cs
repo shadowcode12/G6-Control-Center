@@ -10,12 +10,18 @@ public sealed class SparklineSeriesViewModel : ObservableObject
     private const double Width = 360;
     private const double Height = 52;
     private readonly RollingHistoryBuffer _history;
+    private readonly double? _fixedMin;
+    private readonly double? _fixedMax;
     private PointCollection _points = [];
     private string _valueText = "N/A";
     private string _statusText = "Collecting samples...";
 
-    public SparklineSeriesViewModel(int capacity = 60) =>
+    public SparklineSeriesViewModel(int capacity = 60, double? fixedMin = null, double? fixedMax = null)
+    {
         _history = new RollingHistoryBuffer(capacity);
+        _fixedMin = fixedMin;
+        _fixedMax = fixedMax;
+    }
 
     public PointCollection Points
     {
@@ -51,7 +57,7 @@ public sealed class SparklineSeriesViewModel : ObservableObject
             StatusText = _history.Count < 2 ? "Collecting samples..." : $"{_history.Count} samples";
         }
 
-        Points = new PointCollection(_history.GetNormalizedPoints(Width, Height)
+        Points = new PointCollection(_history.GetNormalizedPoints(Width, Height, _fixedMin, _fixedMax)
             .Select(point => new Point(point.X, point.Y)));
         OnPropertyChanged(nameof(SampleCount));
     }

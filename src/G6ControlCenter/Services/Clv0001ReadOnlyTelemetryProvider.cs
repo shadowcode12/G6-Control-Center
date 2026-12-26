@@ -19,7 +19,7 @@ public sealed record Clv0001TelemetryProviderSnapshot(
     string StatusMessage,
     Clv0001SensorSnapshot? Sensors);
 
-public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanControlChannel
+public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanControlChannel, IClv0001SystemControlChannel
 {
     private const uint CmGetDeviceInterfaceListPresent = 0;
     private const uint GenericRead = 0x80000000;
@@ -57,6 +57,8 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
                        _deviceHandle is { IsInvalid: false, IsClosed: false };
         }
     }
+
+    bool IClv0001SystemControlChannel.HasWriteAccess => ((IClv0001FanControlChannel)this).HasWriteAccess;
 
     public Clv0001TelemetryProviderSnapshot ReadSnapshot()
     {
@@ -136,6 +138,115 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
         FanCurveProfile gpuCurve) =>
         ExecuteWrite(Clv0001FanControlPacketBuilder.CustomCurveCommandId,
             Clv0001FanControlPacketBuilder.BuildCustomCurveInput(cpuCurve, gpuCurve));
+
+    Clv0001IoctlResult IClv0001SystemControlChannel.ReadSystemCommand(byte subCommand)
+    {
+        var input = Clv0001SystemControlPacketBuilder.BuildReadSystemCommandInput(subCommand);
+        if (!Clv0001SystemControlPacketBuilder.IsAllowedReadInput(
+                Clv0001SystemControlPacketBuilder.SystemControlCommandId, input))
+            throw new InvalidOperationException($"CLV0001 cmd=4 read subcommand 0x{subCommand:X2} is outside the allowlist.");
+
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            try
+            {
+                return ReadCommandLocked(Clv0001SystemControlPacketBuilder.SystemControlCommandId, input);
+            }
+            catch (Exception ex) when (
+                ex is DllNotFoundException or EntryPointNotFoundException or Win32Exception or
+                    IOException or InvalidOperationException or OverflowException)
+            {
+                CloseDeviceHandle();
+                return new Clv0001IoctlResult(
+                    ex is Win32Exception { NativeErrorCode: 5 }
+                        ? Clv0001ProviderStatus.AccessDenied
+                        : Clv0001ProviderStatus.Unavailable,
+                    $"CLV0001 cmd=4 read 0x{subCommand:X2} failed: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+    }
+
+    Clv0001IoctlResult IClv0001SystemControlChannel.WriteSystemCommand(byte subCommand, ReadOnlySpan<byte> arguments)
+    {
+        var input = Clv0001SystemControlPacketBuilder.BuildWriteSystemCommandInput(subCommand, arguments);
+        if (!Clv0001SystemControlPacketBuilder.IsAllowedWriteInput(
+                Clv0001SystemControlPacketBuilder.SystemControlCommandId, input))
+            throw new InvalidOperationException($"CLV0001 cmd=4 write subcommand 0x{subCommand:X2} is outside the allowlist.");
+
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            try
+            {
+                var openResult = EnsureDeviceOpen(requireWriteAccess: true);
+                if (openResult is not null)
+                    return new Clv0001IoctlResult(openResult.Value.Status, openResult.Value.Message);
+
+                var output = new byte[Clv0001TelemetryPacketParser.OutputBufferLength];
+                if (!TryDeviceIoControl(input, output, out var bytesReturned, out var ioctlError))
+                {
+                    var accessDenied = ioctlError.Contains("(Win32 5)", StringComparison.Ordinal);
+                    return new Clv0001IoctlResult(
+                        accessDenied ? Clv0001ProviderStatus.AccessDenied : Clv0001ProviderStatus.Unavailable,
+                        ioctlError);
+                }
+
+                byte[]? payload = null;
+                _ = Clv0001TelemetryPacketParser.TryExtractAcpiBufferPayload(output, bytesReturned, out payload);
+                return new Clv0001IoctlResult(Clv0001ProviderStatus.Available, $"CLV0001 cmd=4 0x{subCommand:X2} applied.", payload);
+            }
+            catch (Exception ex) when (
+                ex is DllNotFoundException or EntryPointNotFoundException or Win32Exception or
+                    IOException or InvalidOperationException or OverflowException)
+            {
+                return new Clv0001IoctlResult(
+                    ex is Win32Exception { NativeErrorCode: 5 }
+                        ? Clv0001ProviderStatus.AccessDenied
+                        : Clv0001ProviderStatus.Unavailable,
+                    $"CLV0001 cmd=4 write 0x{subCommand:X2} failed: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+    }
+
+    Clv0001IoctlResult IClv0001SystemControlChannel.WriteKeyboardInput(int commandId, byte[] dsmInput)
+    {
+        ArgumentNullException.ThrowIfNull(dsmInput);
+        if (!Clv0001KeyboardPacketBuilder.IsAllowedWriteInput(commandId, dsmInput))
+            throw new InvalidOperationException($"CLV0001 keyboard packet for cmd=0x{commandId:X2} is outside the allowlist.");
+
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            try
+            {
+                var openResult = EnsureDeviceOpen(requireWriteAccess: true);
+                if (openResult is not null)
+                    return new Clv0001IoctlResult(openResult.Value.Status, openResult.Value.Message);
+
+                var output = new byte[Clv0001TelemetryPacketParser.OutputBufferLength];
+                if (!TryDeviceIoControl(dsmInput, output, out _, out var ioctlError))
+                {
+                    var accessDenied = ioctlError.Contains("(Win32 5)", StringComparison.Ordinal);
+                    return new Clv0001IoctlResult(
+                        accessDenied ? Clv0001ProviderStatus.AccessDenied : Clv0001ProviderStatus.Unavailable,
+                        ioctlError);
+                }
+
+                return new Clv0001IoctlResult(Clv0001ProviderStatus.Available, $"CLV0001 keyboard cmd=0x{commandId:X2} applied.");
+            }
+            catch (Exception ex) when (
+                ex is DllNotFoundException or EntryPointNotFoundException or Win32Exception or
+                    IOException or InvalidOperationException or OverflowException)
+            {
+                return new Clv0001IoctlResult(
+                    ex is Win32Exception { NativeErrorCode: 5 }
+                        ? Clv0001ProviderStatus.AccessDenied
+                        : Clv0001ProviderStatus.Unavailable,
+                    $"CLV0001 keyboard write cmd=0x{commandId:X2} failed: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+    }
 
     private Clv0001IoctlResult ExecuteWrite(int commandId, byte[] input)
     {

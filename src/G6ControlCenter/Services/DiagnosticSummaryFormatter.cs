@@ -57,6 +57,20 @@ public static class DiagnosticSummaryFormatter
             lines.Add($"Tray state: {summary.TrayState}");
         if (!string.IsNullOrWhiteSpace(summary.PresetsPath))
             lines.Add($"Presets path: {summary.PresetsPath}");
+        if (!string.IsNullOrWhiteSpace(summary.KeyboardStatus))
+            lines.Add($"Keyboard lighting: {summary.KeyboardStatus}");
+        if (!string.IsNullOrWhiteSpace(summary.CpuPowerLimits))
+            lines.Add($"CPU power limits: {summary.CpuPowerLimits}");
+        if (!string.IsNullOrWhiteSpace(summary.CpuTuningStatus))
+            lines.Add($"CPU tuning (powrprof): {summary.CpuTuningStatus}");
+        if (!string.IsNullOrWhiteSpace(summary.GpuTuningStatus))
+            lines.Add($"GPU tuning: {summary.GpuTuningStatus}");
+        if (!string.IsNullOrWhiteSpace(summary.OptimizerStatus))
+            lines.Add($"System Optimizer: {summary.OptimizerStatus}");
+        if (!string.IsNullOrWhiteSpace(summary.SmartAutoStatus))
+            lines.Add($"Smart Auto: {summary.SmartAutoStatus}");
+        if (!string.IsNullOrWhiteSpace(summary.SmartAutoConfigPath))
+            lines.Add($"Smart Auto config: {summary.SmartAutoConfigPath}");
 
         lines.Add("Provider states:");
 

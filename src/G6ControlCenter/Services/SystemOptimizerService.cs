@@ -1,0 +1,526 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using G6ControlCenter.Models;
+
+namespace G6ControlCenter.Services;
+
+public interface ISystemOptimizerService
+{
+    event EventHandler? StateChanged;
+    bool IsGamingBoostActive { get; }
+    int BoostedProcessCount { get; }
+    string StatusMessage { get; }
+    string DiagnosticSummary { get; }
+    RamSummary GetRamSummary();
+    IReadOnlyDictionary<string, double> GetRunningAppMemoryMB() => new Dictionary<string, double>();
+    Task<RamCleanResult> CleanRamAsync(CancellationToken cancellationToken = default);
+    Task<GamingBoostResult> ActivateGamingBoostAsync(IEnumerable<string> selectedAppProcessNames, CancellationToken cancellationToken = default);
+    Task<GamingBoostResult> RestoreNormalModeAsync(CancellationToken cancellationToken = default);
+    Task<GamingBoostResult> AutoRevertOnShutdownAsync(CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+/// Pure Win32 System &amp; Gaming Optimizer (psapi.dll / kernel32.dll, zero vendor DLLs).
+/// Strictly protects critical Windows, session, and driver processes.
+/// </summary>
+public sealed class SystemOptimizerService : ISystemOptimizerService
+{
+    public static readonly string[] DefaultBoostableApps =
+    [
+        "chrome",
+        "msedge",
+        "firefox",
+        "brave",
+        "onedrive",
+        "teams",
+        "ms-teams",
+        "discord",
+        "spotify",
+        "epicgameslauncher",
+        "adobeipcbroker",
+        "googledrivefs"
+    ];
+
+    private static readonly HashSet<string> ProtectedProcessNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "csrss",
+        "lsass",
+        "wininit",
+        "dwm",
+        "explorer",
+        "svchost",
+        "services",
+        "smss",
+        "system",
+        "idle",
+        "g6controlcenter",
+        "winlogon",
+        "fontdrvhost",
+        "registry",
+        "memory compression",
+        "audiodg",
+        "sihost",
+        "taskhostw",
+        "runtimebroker",
+        "ctfmon",
+        "conhost",
+        "dllhost",
+        "wudfhost",
+        "spoolsv",
+        "wlanext",
+        "searchhost",
+        "startmenuexperiencehost",
+        "shellexperiencehost",
+        "securityhealthservice",
+        "msmpeng",
+        "nvdisplay.container",
+        "nvcontainer",
+        "nvcplui",
+        "igfxem",
+        "igfxhk",
+        "igfxtray",
+        "igfxext",
+        "rtkaudio",
+        "rtkauduservice64",
+        "rtkngui64",
+        "realtek",
+        "rthdvcpl",
+        "intelcphdcpsvc",
+        "intelcphecisvc",
+        "ipf_uf",
+        "ipfsvc"
+    };
+
+    private static readonly Guid HighPerformanceGuid = new("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
+    private static readonly Guid UltimatePerformanceGuid = new("e9a42b02-d5df-448d-aa00-03f14749eb61");
+
+    private readonly IControlAuditLog _auditLog;
+    private readonly Func<bool> _isUnlocked;
+    private readonly IPowerPlanControlBackend? _powerPlanBackend;
+    private readonly object _gate = new();
+    private readonly Dictionary<int, (string Name, ProcessPriorityClass OriginalPriority)> _savedPriorities = [];
+    private Guid? _previousPowerPlanId;
+    private bool _isGamingBoostActive;
+    private string _statusMessage = "Optimizer ready (locked by default).";
+    private double _lastFreedMB;
+
+    public SystemOptimizerService(
+        IControlAuditLog auditLog,
+        Func<bool> isUnlocked,
+        IPowerPlanControlBackend? powerPlanBackend = null)
+    {
+        _auditLog = auditLog ?? throw new ArgumentNullException(nameof(auditLog));
+        _isUnlocked = isUnlocked ?? throw new ArgumentNullException(nameof(isUnlocked));
+        _powerPlanBackend = powerPlanBackend;
+    }
+
+    public event EventHandler? StateChanged;
+
+    public bool IsGamingBoostActive { get { lock (_gate) return _isGamingBoostActive; } }
+    public int BoostedProcessCount { get { lock (_gate) return _savedPriorities.Count; } }
+    public string StatusMessage { get { lock (_gate) return _statusMessage; } }
+    public string DiagnosticSummary
+    {
+        get
+        {
+            lock (_gate)
+            {
+                var boost = _isGamingBoostActive ? $"Gaming Boost ON ({_savedPriorities.Count} apps lowered)" : "Normal";
+                var cleaned = _lastFreedMB > 0 ? $" · Last RAM clean: Freed {_lastFreedMB:0} MB" : string.Empty;
+                return $"{boost}{cleaned}";
+            }
+        }
+    }
+
+    public static string NormalizeProcessName(string? processName)
+    {
+        if (string.IsNullOrWhiteSpace(processName))
+            return string.Empty;
+
+        var trimmed = processName.Trim();
+        if (trimmed.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            trimmed = trimmed[..^4];
+        return trimmed;
+    }
+
+    /// <summary>
+    /// Returns true if the given process name is strictly protected and must NEVER be trimmed or deprioritized.
+    /// </summary>
+    public static bool IsProtectedProcess(string? processName)
+    {
+        var normalized = NormalizeProcessName(processName);
+        if (string.IsNullOrEmpty(normalized))
+            return true;
+
+        if (ProtectedProcessNames.Contains(normalized))
+            return true;
+
+        // Guard common audio/network/GPU driver process prefixes
+        return normalized.StartsWith("nvdisplay", StringComparison.OrdinalIgnoreCase) ||
+               normalized.StartsWith("nvcontainer", StringComparison.OrdinalIgnoreCase) ||
+               normalized.StartsWith("igfx", StringComparison.OrdinalIgnoreCase) ||
+               normalized.StartsWith("rtkaud", StringComparison.OrdinalIgnoreCase) ||
+               normalized.StartsWith("realtek", StringComparison.OrdinalIgnoreCase) ||
+               normalized.StartsWith("intelgraphics", StringComparison.OrdinalIgnoreCase) ||
+               normalized.StartsWith("amddvr", StringComparison.OrdinalIgnoreCase) ||
+               normalized.StartsWith("radeon", StringComparison.OrdinalIgnoreCase) ||
+               normalized.StartsWith("defender", StringComparison.OrdinalIgnoreCase) ||
+               normalized.StartsWith("windowsdefender", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public RamSummary GetRamSummary()
+    {
+        var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+        double totalMB = 0;
+        double availMB = 0;
+        if (GlobalMemoryStatusEx(ref status))
+        {
+            totalMB = status.ullTotalPhys / (1024.0 * 1024.0);
+            availMB = status.ullAvailPhys / (1024.0 * 1024.0);
+        }
+
+        var usedMB = Math.Max(0, totalMB - availMB);
+        // Approximate standby/cache share cleanly as 35% of available physical memory (Windows API does not expose standby directly without SeProfileSingleProcessPrivilege)
+        var standbyEstMB = Math.Max(0, availMB * 0.35);
+        var freeMB = Math.Max(0, availMB - standbyEstMB);
+        var usedPct = totalMB > 0 ? usedMB * 100.0 / totalMB : 0;
+        var freePct = totalMB > 0 ? freeMB * 100.0 / totalMB : 0;
+        var standbyPct = totalMB > 0 ? standbyEstMB * 100.0 / totalMB : 0;
+
+        var bgCount = 0;
+        try
+        {
+            var currentPid = Environment.ProcessId;
+            foreach (var proc in Process.GetProcesses())
+            {
+                using (proc)
+                {
+                    if (proc.Id <= 4 || proc.Id == currentPid)
+                        continue;
+                    if (!IsProtectedProcess(proc.ProcessName))
+                        bgCount++;
+                }
+            }
+        }
+        catch
+        {
+            // Ignore transient enumeration errors
+        }
+
+        return new RamSummary(totalMB, usedMB, freeMB, standbyEstMB, usedPct, freePct, standbyPct, bgCount);
+    }
+
+    public Task<RamCleanResult> CleanRamAsync(CancellationToken cancellationToken = default) =>
+        Task.Run(CleanRamCore, cancellationToken);
+
+    private RamCleanResult CleanRamCore()
+    {
+        if (!_isUnlocked())
+            throw new InvalidOperationException("Unlock Optimizer before running RAM Cleaner.");
+
+        var before = ReadAvailableMemoryMB();
+        var trimmed = 0;
+        var skipped = 0;
+        var currentPid = Environment.ProcessId;
+
+        foreach (var proc in Process.GetProcesses())
+        {
+            using (proc)
+            {
+                try
+                {
+                    if (proc.Id <= 4 || proc.Id == currentPid || IsProtectedProcess(proc.ProcessName))
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    var handle = OpenProcess(ProcessSetQuota | ProcessQueryLimitedInformation, false, proc.Id);
+                    if (handle == nint.Zero)
+                        continue;
+
+                    try
+                    {
+                        if (EmptyWorkingSet(handle) || SetProcessWorkingSetSize(handle, (nint)(-1), (nint)(-1)))
+                            trimmed++;
+                    }
+                    finally
+                    {
+                        CloseHandle(handle);
+                    }
+                }
+                catch
+                {
+                    // Process exited or access denied — safe to ignore
+                }
+            }
+        }
+
+        var after = ReadAvailableMemoryMB();
+        var freedMB = Math.Max(0, after - before);
+        var message = $"Freed {freedMB:0} MB across {trimmed} processes ({skipped} protected skipped).";
+
+        lock (_gate)
+        {
+            _lastFreedMB = freedMB;
+            _statusMessage = message;
+        }
+
+        _auditLog.Write(new ControlAuditEntry(
+            DateTimeOffset.UtcNow,
+            "System Optimizer · RAM Clean",
+            ControlAction.Applied,
+            $"Avail {before:0} MB",
+            $"Avail {after:0} MB",
+            message));
+
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return new RamCleanResult(true, trimmed, skipped, freedMB, message);
+    }
+
+    public Task<GamingBoostResult> ActivateGamingBoostAsync(
+        IEnumerable<string> selectedAppProcessNames,
+        CancellationToken cancellationToken = default) =>
+        Task.Run(() => ActivateGamingBoostCore(selectedAppProcessNames), cancellationToken);
+
+    private GamingBoostResult ActivateGamingBoostCore(IEnumerable<string> selectedAppProcessNames)
+    {
+        if (!_isUnlocked())
+            throw new InvalidOperationException("Unlock Optimizer before activating Gaming Boost.");
+
+        var targets = new HashSet<string>(
+            (selectedAppProcessNames ?? [])
+                .Select(NormalizeProcessName)
+                .Where(n => !string.IsNullOrEmpty(n) && !IsProtectedProcess(n)),
+            StringComparer.OrdinalIgnoreCase);
+
+        var adjusted = 0;
+        var currentPid = Environment.ProcessId;
+
+        lock (_gate)
+        {
+            foreach (var proc in Process.GetProcesses())
+            {
+                using (proc)
+                {
+                    try
+                    {
+                        if (proc.Id <= 4 || proc.Id == currentPid || IsProtectedProcess(proc.ProcessName))
+                            continue;
+
+                        if (!targets.Contains(NormalizeProcessName(proc.ProcessName)))
+                            continue;
+
+                        if (!_savedPriorities.ContainsKey(proc.Id))
+                            _savedPriorities[proc.Id] = (proc.ProcessName, proc.PriorityClass);
+
+                        proc.PriorityClass = ProcessPriorityClass.BelowNormal;
+                        adjusted++;
+                    }
+                    catch
+                    {
+                        // Access denied or exited
+                    }
+                }
+            }
+
+            _isGamingBoostActive = true;
+        }
+
+        string? switchedPlanName = null;
+        if (_powerPlanBackend is not null)
+        {
+            try
+            {
+                var plans = _powerPlanBackend.EnumeratePowerPlans();
+                var targetPlan = plans.FirstOrDefault(p => p.Id == UltimatePerformanceGuid)
+                                 ?? plans.FirstOrDefault(p => p.Id == HighPerformanceGuid)
+                                 ?? plans.FirstOrDefault(p => p.Name.Contains("Ultimate", StringComparison.OrdinalIgnoreCase))
+                                 ?? plans.FirstOrDefault(p => p.Name.Contains("High", StringComparison.OrdinalIgnoreCase));
+                if (targetPlan is not null)
+                {
+                    var currentPlan = _powerPlanBackend.GetActivePowerPlan();
+                    if (currentPlan != targetPlan.Id)
+                    {
+                        lock (_gate)
+                            _previousPowerPlanId ??= currentPlan;
+                        _powerPlanBackend.SetActivePowerPlan(targetPlan.Id);
+                        switchedPlanName = targetPlan.Name;
+                    }
+                }
+            }
+            catch
+            {
+                // Plan switch is best-effort
+            }
+        }
+
+        var planNote = switchedPlanName is not null ? $" · Power Plan: {switchedPlanName}" : string.Empty;
+        var message = $"Gaming Boost active: lowered priority on {adjusted} app(s){planNote}.";
+        lock (_gate)
+            _statusMessage = message;
+
+        _auditLog.Write(new ControlAuditEntry(
+            DateTimeOffset.UtcNow,
+            "System Optimizer · Gaming Boost",
+            ControlAction.Applied,
+            "Normal",
+            $"Boost ({adjusted} apps)",
+            message));
+
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return new GamingBoostResult(true, true, adjusted, 0, switchedPlanName, message);
+    }
+
+    public Task<GamingBoostResult> RestoreNormalModeAsync(CancellationToken cancellationToken = default) =>
+        Task.Run(() => RestoreNormalModeCore(requireUnlock: true), cancellationToken);
+
+    public Task<GamingBoostResult> AutoRevertOnShutdownAsync(CancellationToken cancellationToken = default) =>
+        Task.Run(() => RestoreNormalModeCore(requireUnlock: false), cancellationToken);
+
+    private GamingBoostResult RestoreNormalModeCore(bool requireUnlock)
+    {
+        if (requireUnlock && !_isUnlocked())
+            throw new InvalidOperationException("Unlock Optimizer before restoring Normal Mode.");
+
+        List<KeyValuePair<int, (string Name, ProcessPriorityClass OriginalPriority)>> saved;
+        Guid? previousPlan;
+        lock (_gate)
+        {
+            if (!_isGamingBoostActive && _savedPriorities.Count == 0 && !_previousPowerPlanId.HasValue)
+                return new GamingBoostResult(true, false, 0, 0, null, "Normal Mode is already active.");
+
+            saved = _savedPriorities.ToList();
+            previousPlan = _previousPowerPlanId;
+            _savedPriorities.Clear();
+            _previousPowerPlanId = null;
+            _isGamingBoostActive = false;
+        }
+
+        var restored = 0;
+        foreach (var entry in saved)
+        {
+            try
+            {
+                using var proc = Process.GetProcessById(entry.Key);
+                if (!IsProtectedProcess(proc.ProcessName))
+                {
+                    proc.PriorityClass = entry.Value.OriginalPriority;
+                    restored++;
+                }
+            }
+            catch
+            {
+                // Process already exited or access denied
+            }
+        }
+
+        string? restoredPlanName = null;
+        if (previousPlan.HasValue && _powerPlanBackend is not null)
+        {
+            try
+            {
+                _powerPlanBackend.SetActivePowerPlan(previousPlan.Value);
+                restoredPlanName = _powerPlanBackend.EnumeratePowerPlans()
+                    .FirstOrDefault(p => p.Id == previousPlan.Value)?.Name ?? previousPlan.Value.ToString("D");
+            }
+            catch
+            {
+                // Best-effort restore
+            }
+        }
+
+        var planNote = restoredPlanName is not null ? $" · Power Plan restored: {restoredPlanName}" : string.Empty;
+        var message = $"Restored Normal Mode: restored {restored} app priority/priorities{planNote}.";
+        lock (_gate)
+            _statusMessage = message;
+
+        _auditLog.Write(new ControlAuditEntry(
+            DateTimeOffset.UtcNow,
+            "System Optimizer · Restore Normal",
+            ControlAction.Reverted,
+            "Gaming Boost",
+            "Normal",
+            message));
+
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return new GamingBoostResult(true, false, 0, restored, restoredPlanName, message);
+    }
+
+    public IReadOnlyDictionary<string, double> GetRunningAppMemoryMB()
+    {
+        var map = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var currentPid = Environment.ProcessId;
+            foreach (var proc in Process.GetProcesses())
+            {
+                using (proc)
+                {
+                    if (proc.Id <= 4 || proc.Id == currentPid)
+                        continue;
+                    try
+                    {
+                        var key = NormalizeProcessName(proc.ProcessName);
+                        if (string.IsNullOrEmpty(key) || IsProtectedProcess(key))
+                            continue;
+                        var mb = proc.WorkingSet64 / (1024.0 * 1024.0);
+                        map[key] = map.TryGetValue(key, out var existing) ? existing + mb : mb;
+                    }
+                    catch
+                    {
+                        // Process exited or access denied
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore transient enumeration errors
+        }
+
+        return map;
+    }
+
+    private static double ReadAvailableMemoryMB()
+    {
+        var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+        return GlobalMemoryStatusEx(ref status) ? status.ullAvailPhys / (1024.0 * 1024.0) : 0;
+    }
+
+    private const uint ProcessSetQuota = 0x0100;
+    private const uint ProcessQueryLimitedInformation = 0x1000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MEMORYSTATUSEX
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern nint OpenProcess(uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, int dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(nint hObject);
+
+    [DllImport("psapi.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EmptyWorkingSet(nint hProcess);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetProcessWorkingSetSize(nint hProcess, nint dwMinimumWorkingSetSize, nint dwMaximumWorkingSetSize);
+}

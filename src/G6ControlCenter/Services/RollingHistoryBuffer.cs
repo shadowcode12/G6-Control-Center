@@ -37,7 +37,11 @@ public sealed class RollingHistoryBuffer
         return values;
     }
 
-    public IReadOnlyList<SparklinePoint> GetNormalizedPoints(double width, double height)
+    public IReadOnlyList<SparklinePoint> GetNormalizedPoints(
+        double width,
+        double height,
+        double? fixedMin = null,
+        double? fixedMax = null)
     {
         if (Count < 2 ||
             !double.IsFinite(width) ||
@@ -49,13 +53,28 @@ public sealed class RollingHistoryBuffer
         }
 
         var values = GetValues();
+        var points = new SparklinePoint[values.Count];
+
+        if (fixedMin is double min && fixedMax is double max && max > min)
+        {
+            var fixedRange = max - min;
+            for (var index = 0; index < values.Count; index++)
+            {
+                var x = width * ((double)index / (values.Count - 1));
+                var clamped = Math.Clamp(values[index], min, max);
+                var y = height - ((clamped - min) * height / fixedRange);
+                points[index] = new SparklinePoint(x, y);
+            }
+
+            return points;
+        }
+
         var minimum = values.Min();
         var maximum = values.Max();
         var scale = Math.Max(Math.Abs(minimum), Math.Abs(maximum));
         var scaledMinimum = scale == 0 ? 0 : minimum / scale;
         var scaledMaximum = scale == 0 ? 0 : maximum / scale;
         var range = scaledMaximum - scaledMinimum;
-        var points = new SparklinePoint[values.Count];
 
         for (var index = 0; index < values.Count; index++)
         {

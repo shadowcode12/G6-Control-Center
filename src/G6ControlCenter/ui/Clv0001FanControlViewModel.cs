@@ -13,6 +13,7 @@ namespace G6ControlCenter.UI;
 public sealed class Clv0001FanControlViewModel : ObservableObject, IDisposable
 {
     public const string ManualPresetLabel = "None / Manual";
+    public const string FactoryDefaultPresetLabel = "Factory Default (Automatic)";
 
     private readonly IClv0001FanControlService _service;
     private readonly IControlAuditLog _auditLog;
@@ -61,14 +62,14 @@ public sealed class Clv0001FanControlViewModel : ObservableObject, IDisposable
         _service.StateChanged += OnServiceStateChanged;
 
         Presets = [];
-        AutomaticModeCommand = new RelayCommand(_ => EnqueueCommand(SetAutomaticModeAsync), _ => true);
-        MaximumModeCommand = new RelayCommand(_ => EnqueueCommand(SetMaximumModeAsync), _ => true);
+        AutomaticModeCommand = new RelayCommand(_ => { ManualChangeOccurred?.Invoke(this, EventArgs.Empty); EnqueueCommand(SetAutomaticModeAsync); }, _ => true);
+        MaximumModeCommand = new RelayCommand(_ => { ManualChangeOccurred?.Invoke(this, EventArgs.Empty); EnqueueCommand(SetMaximumModeAsync); }, _ => true);
         CustomModeCommand = new RelayCommand(_ => EnqueueCommand(SelectCustomModeAsync), _ => true);
-        ApplyIncrementCommand = new RelayCommand(_ => EnqueueCommand(ApplyIncrementAsync), _ => true);
-        ApplyCustomCurvesCommand = new RelayCommand(_ => EnqueueCommand(ApplyCustomCurvesAsync), _ => true);
+        ApplyIncrementCommand = new RelayCommand(_ => { ManualChangeOccurred?.Invoke(this, EventArgs.Empty); EnqueueCommand(ApplyIncrementAsync); }, _ => true);
+        ApplyCustomCurvesCommand = new RelayCommand(_ => { ManualChangeOccurred?.Invoke(this, EventArgs.Empty); EnqueueCommand(ApplyCustomCurvesAsync); }, _ => true);
         ResetFactoryCurveCommand = new RelayCommand(_ => ResetFactoryCurves(), _ => true);
-        RestoreAutomaticCommand = new RelayCommand(_ => EnqueueCommand(RestoreAutomaticAsync), _ => true);
-        ApplyPresetCommand = new RelayCommand(_ => EnqueueCommand(ApplySelectedPresetAsync), _ => true);
+        RestoreAutomaticCommand = new RelayCommand(_ => { ManualChangeOccurred?.Invoke(this, EventArgs.Empty); EnqueueCommand(RestoreAutomaticAsync); }, _ => true);
+        ApplyPresetCommand = new RelayCommand(_ => { ManualChangeOccurred?.Invoke(this, EventArgs.Empty); EnqueueCommand(ApplySelectedPresetAsync); }, _ => true);
         SaveCurrentPresetCommand = new RelayCommand(_ => EnqueueCommand(SaveCurrentPresetAsync), _ => true);
         DeletePresetCommand = new RelayCommand(_ => EnqueueCommand(DeleteSelectedPresetAsync), _ => true);
         ResetFactoryPresetsCommand = new RelayCommand(_ => EnqueueCommand(ResetFactoryPresetsAsync), _ => true);
@@ -76,6 +77,8 @@ public sealed class Clv0001FanControlViewModel : ObservableObject, IDisposable
         RefreshFactoryCurve();
         RefreshAuditEntries();
     }
+
+    public event EventHandler? ManualChangeOccurred;
 
     public ObservableCollection<FanPreset> Presets { get; }
 
@@ -195,7 +198,7 @@ public sealed class Clv0001FanControlViewModel : ObservableObject, IDisposable
     public bool CanSavePreset => !IsApplyingFanCommand && !string.IsNullOrWhiteSpace(NewPresetName);
     public bool CanDeletePreset => !IsApplyingFanCommand && SelectedPreset is { IsBuiltIn: false };
     public bool CanResetFactoryPresets => !IsApplyingFanCommand;
-    public string UnlockToggleLabel => IsUnlocked ? "Armed · Click to Lock" : "Unlock Fan Control";
+    public string UnlockToggleLabel => IsUnlocked ? "Fans Armed · Lock" : "Unlock Fan Control";
     public bool CanRestoreAutomatic => HasSessionOverride && !IsApplyingFanCommand;
     public string DiagnosticStatus => !IsAvailable
         ? StatusMessage.Contains("Access Denied", StringComparison.OrdinalIgnoreCase)
@@ -430,7 +433,10 @@ public sealed class Clv0001FanControlViewModel : ObservableObject, IDisposable
             _lastSyncedServiceMode = Clv0001FanMode.Automatic;
             SelectedMode = Clv0001FanMode.Automatic;
             IncrementPercent = 0;
-            ActivePresetName = ManualPresetLabel;
+            RefreshFactoryCurve();
+            ActivePresetName = FactoryDefaultPresetLabel;
+            var table = _service.FactoryFanTable;
+            _statusOverride = $"Restored EC Default: Automatic (+0%) · CPU {table.CpuFan.T0}/{table.CpuFan.T1}/{table.CpuFan.T2}/100°C · GPU {table.GpuFan.T0}/{table.GpuFan.T1}/{table.GpuFan.T2}/100°C";
         }
         else
         {
@@ -566,8 +572,11 @@ public sealed class Clv0001FanControlViewModel : ObservableObject, IDisposable
     {
         await _presetService.ResetToFactoryAnchorsAsync(_service.FactoryFanTable);
         RefreshFactoryCurve();
+        IncrementPercent = 0;
+        ActivePresetName = FactoryDefaultPresetLabel;
         ReplacePresets(_presetService.Presets, preserveSelection: true);
-        _statusOverride = "Built-in presets and curve editor reset to cmd 13 factory anchors.";
+        var table = _service.FactoryFanTable;
+        _statusOverride = $"Restored EC Default: Automatic (+0%) · CPU {table.CpuFan.T0}/{table.CpuFan.T1}/{table.CpuFan.T2}/100°C · GPU {table.GpuFan.T0}/{table.GpuFan.T1}/{table.GpuFan.T2}/100°C";
     }
 
     private void EnqueueCommand(Func<Task> operation) => _ = EnqueueOperationAsync(operation);
@@ -695,7 +704,10 @@ public sealed class Clv0001FanControlViewModel : ObservableObject, IDisposable
     private void ResetFactoryCurves()
     {
         RefreshFactoryCurve();
-        _statusOverride = "Curve editor reset to the cmd 13 factory anchors.";
+        IncrementPercent = 0;
+        ActivePresetName = FactoryDefaultPresetLabel;
+        var table = _service.FactoryFanTable;
+        _statusOverride = $"Restored EC Default: Automatic (+0%) · CPU {table.CpuFan.T0}/{table.CpuFan.T1}/{table.CpuFan.T2}/100°C · GPU {table.GpuFan.T0}/{table.GpuFan.T1}/{table.GpuFan.T2}/100°C";
         NotifyState();
     }
 

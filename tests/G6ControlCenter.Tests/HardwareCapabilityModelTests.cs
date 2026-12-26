@@ -15,7 +15,7 @@ public sealed class HardwareCapabilityModelTests
             isCpuPackagePowerAvailable: true,
             isFanRpmAvailable: true);
 
-        Assert.Equal("1.0.1", snapshot.Version);
+        Assert.Equal("3.0.0", snapshot.Version);
         Assert.Equal(AppVersionInfo.Version, snapshot.Version);
         Assert.Equal("SAFE MODE · Fan Writes Locked", snapshot.SafetyModeLabel);
         Assert.False(snapshot.HardwareWritesEnabled);
@@ -68,11 +68,11 @@ public sealed class HardwareCapabilityModelTests
     }
 
     [Fact]
-    public void AppVersionInfo_MatchesExpectedV101Labels()
+    public void AppVersionInfo_MatchesExpectedV300Labels()
     {
-        Assert.Equal("1.0.1", AppVersionInfo.Version);
-        Assert.Equal("v1.0.1", AppVersionInfo.DisplayVersion);
-        Assert.Equal("v1.0.1 · G6 Control Center", AppVersionInfo.BuildLabel);
+        Assert.Equal("3.0.0", AppVersionInfo.Version);
+        Assert.Equal("v3.0.0", AppVersionInfo.DisplayVersion);
+        Assert.Equal("v3.0.0 · G6 Control Center", AppVersionInfo.BuildLabel);
     }
 
     [Fact]
@@ -97,14 +97,20 @@ public sealed class HardwareCapabilityModelTests
             CapabilityStatus.Unavailable,
             snapshot.Capabilities.Single(capability => capability.Id == "battery.telemetry").Status);
         Assert.Equal(
-            CapabilityStatus.Blocked,
+            CapabilityStatus.Unavailable,
             snapshot.Capabilities.Single(capability => capability.Id == "control.battery-threshold").Status);
+        Assert.Equal(
+            CapabilityAccess.OptInHardwareControl,
+            snapshot.Capabilities.Single(capability => capability.Id == "control.battery-threshold").Access);
         Assert.Equal(
             CapabilityStatus.Unavailable,
             snapshot.Capabilities.Single(capability => capability.Id == "keyboard.telemetry").Status);
         Assert.Equal(
-            CapabilityStatus.Blocked,
+            CapabilityStatus.Unavailable,
             snapshot.Capabilities.Single(capability => capability.Id == "control.keyboard-lighting").Status);
+        Assert.Equal(
+            CapabilityAccess.OptInHardwareControl,
+            snapshot.Capabilities.Single(capability => capability.Id == "control.keyboard-lighting").Access);
         Assert.False(snapshot.HardwareWritesEnabled);
 
         var batteryAvailable = HardwareCapabilitySnapshot.Create(isBatteryTelemetryAvailable: true);
@@ -128,20 +134,24 @@ public sealed class HardwareCapabilityModelTests
         Assert.True(display.IsWriteEnabled);
         Assert.True(powerPlan.IsWriteEnabled);
         Assert.All(snapshot.Capabilities.Where(capability =>
-                capability.Id is "control.thermal-profile" or "control.battery-threshold" or
-                    "control.gpu-mode" or "control.keyboard-lighting"),
+                capability.Id is "control.gpu-mode" or "control.oem-io"),
             capability =>
             {
                 Assert.Equal(CapabilityAccess.Disabled, capability.Access);
                 Assert.Equal(CapabilityStatus.Blocked, capability.Status);
                 Assert.Equal("Blocked · Safe Mode (hardware writes disabled)", capability.AccessLabel);
             });
+        Assert.All(snapshot.Capabilities.Where(capability =>
+                capability.Id is "control.fan-curves" or "control.thermal-profile" or "control.battery-threshold" or
+                    "control.cpu-power-limits" or "control.keyboard-lighting"),
+            capability =>
+            {
+                Assert.Equal(CapabilityAccess.OptInHardwareControl, capability.Access);
+                Assert.Equal(CapabilityStatus.Unavailable, capability.Status);
+                Assert.Equal("Opt-In · CLV0001", capability.AccessLabel);
+            });
         Assert.Equal("Fan Curve", snapshot.Capabilities.Single(capability => capability.Id == "control.fan-curves").Name);
-        var fanControl = snapshot.Capabilities.Single(capability => capability.Id == "control.fan-curves");
-        Assert.Equal(CapabilityAccess.OptInHardwareControl, fanControl.Access);
-        Assert.Equal(CapabilityStatus.Unavailable, fanControl.Status);
-        Assert.Equal("Opt-In · CLV0001", fanControl.AccessLabel);
-        Assert.Equal("Thermal Profile", snapshot.Capabilities.Single(capability => capability.Id == "control.thermal-profile").Name);
+        Assert.Equal("Thermal / OEM Power Mode", snapshot.Capabilities.Single(capability => capability.Id == "control.thermal-profile").Name);
         Assert.Equal("Battery Charge Limit", snapshot.Capabilities.Single(capability => capability.Id == "control.battery-threshold").Name);
         Assert.Equal("GPU Mode", snapshot.Capabilities.Single(capability => capability.Id == "control.gpu-mode").Name);
         Assert.Equal("Keyboard RGB", snapshot.Capabilities.Single(capability => capability.Id == "control.keyboard-lighting").Name);

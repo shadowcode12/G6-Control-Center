@@ -10,6 +10,7 @@ public enum Workspace
     Battery,
     GPU,
     Keyboard,
+    Optimizer,
     Diagnostics
 }
 

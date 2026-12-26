@@ -38,7 +38,7 @@ public sealed class Clv0001FanControlViewModelTests
         viewModel.IsUnlocked = true;
 
         Assert.True(viewModel.IsUnlocked);
-        Assert.Equal("Armed · Click to Lock", viewModel.UnlockToggleLabel);
+        Assert.Equal("Fans Armed · Lock", viewModel.UnlockToggleLabel);
 
         viewModel.IsUnlocked = false;
 

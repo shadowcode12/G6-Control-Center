@@ -37,6 +37,7 @@ public partial class MainWindow : Window
         _trayIcon.AutomaticModeRequested += (_, _) => DispatchIfAlive(() => _viewModel.FanControl.AutomaticModeCommand.Execute(null));
         _trayIcon.MaximumModeRequested += (_, _) => DispatchIfAlive(() => _viewModel.FanControl.MaximumModeCommand.Execute(null));
         _trayIcon.RestoreAutomaticRequested += (_, _) => DispatchIfAlive(() => _viewModel.FanControl.RestoreAutomaticCommand.Execute(null));
+        _trayIcon.SmartAutoToggleRequested += (_, _) => DispatchIfAlive(() => _viewModel.SmartAutoEnabled = !_viewModel.SmartAutoEnabled);
         _trayIcon.ExitRequested += (_, _) => DispatchIfAlive(RequestFullExit);
 
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -155,7 +156,7 @@ public partial class MainWindow : Window
         try
         {
             var outcome = await _exitLifecycle.RequestExplicitExitAsync(
-                hasSessionOverride: _viewModel.FanControl.HasSessionOverride,
+                hasSessionOverride: _viewModel.FanControl.HasSessionOverride || _viewModel.GpuTuning.HasSessionOverride || _viewModel.Optimizer.IsGamingBoostActive,
                 autoRevertOnExit: _viewModel.FanControl.AutoRevertOnExit,
                 restoreAutomaticAsync: _viewModel.AutoRevertFanControlOnShutdownAsync,
                 revertPendingDisplay: _viewModel.OsControls.RevertPendingDisplayOnShutdown,
@@ -177,7 +178,7 @@ public partial class MainWindow : Window
         try
         {
             var outcome = await _exitLifecycle.CompleteDeferredExitAsync(
-                hasSessionOverride: _viewModel.FanControl.HasSessionOverride,
+                hasSessionOverride: _viewModel.FanControl.HasSessionOverride || _viewModel.GpuTuning.HasSessionOverride || _viewModel.Optimizer.IsGamingBoostActive,
                 autoRevertOnExit: _viewModel.FanControl.AutoRevertOnExit,
                 restoreAutomaticAsync: _viewModel.AutoRevertFanControlOnShutdownAsync,
                 revertPendingDisplay: _viewModel.OsControls.RevertPendingDisplayOnShutdown,
@@ -222,7 +223,9 @@ public partial class MainWindow : Window
             nameof(MainViewModel.CpuTemperatureValue) or
             nameof(MainViewModel.GpuEcTemperatureValue) or
             nameof(MainViewModel.CpuFanRpmValue) or
-            nameof(MainViewModel.GpuFanRpmValue))
+            nameof(MainViewModel.GpuFanRpmValue) or
+            nameof(MainViewModel.SmartAutoEnabled) or
+            nameof(MainViewModel.SmartAutoActiveTier))
         {
             SyncTrayIcon();
         }
@@ -250,19 +253,21 @@ public partial class MainWindow : Window
             _viewModel.GpuEcTemperatureValue,
             _viewModel.CpuFanRpmValue,
             _viewModel.GpuFanRpmValue,
-            _viewModel.FanControl.IsUnlocked);
+            _viewModel.FanControl.IsUnlocked,
+            _viewModel.SmartAutoEnabled ? _viewModel.SmartAutoActiveTier.ToString() : null);
 
         _trayIcon.UpdateMenuState(
             _viewModel.FanControl.CanControl,
             _viewModel.FanControl.CanRestoreAutomatic,
-            _viewModel.FanControl.SelectedMode);
+            _viewModel.FanControl.SelectedMode,
+            _viewModel.SmartAutoEnabled);
     }
 
     private void Window_Closing(object? sender, CancelEventArgs e)
     {
         var outcome = _exitLifecycle.DecideClosing(
             minimizeToTrayOnClose: _viewModel.MinimizeToTrayOnClose && _viewModel.IsTrayAvailable,
-            hasSessionOverride: _viewModel.FanControl.HasSessionOverride,
+            hasSessionOverride: _viewModel.FanControl.HasSessionOverride || _viewModel.GpuTuning.HasSessionOverride || _viewModel.Optimizer.IsGamingBoostActive,
             autoRevertOnExit: _viewModel.FanControl.AutoRevertOnExit,
             revertPendingDisplay: _viewModel.OsControls.RevertPendingDisplayOnShutdown,
             out var shouldCancelEvent,
@@ -323,5 +328,29 @@ public partial class MainWindow : Window
     {
         if (!_isClosed && !IsDispatcherShuttingDown)
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(DiagnosticLogTextBox.ScrollToEnd));
+    }
+
+    private void RelaunchAsAdmin_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var exePath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exePath))
+                return;
+
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = exePath,
+                Verb = "runas",
+                UseShellExecute = true
+            };
+            DisposeTrayIconSafely();
+            System.Diagnostics.Process.Start(psi);
+            RequestFullExit();
+        }
+        catch (Exception ex)
+        {
+            App.LogLifecycleException("RelaunchAsAdmin", ex);
+        }
     }
 }

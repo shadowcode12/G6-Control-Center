@@ -17,21 +17,30 @@
             <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Padding" Value="12,10" />
-            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="Margin" Value="0,0,0,4" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter VerticalAlignment="Center" />
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Border x:Name="ActiveBar" Width="3" CornerRadius="1.5" HorizontalAlignment="Left" Margin="-12,1,0,1"
+                                        Background="{StaticResource AccentBrush}" Visibility="Collapsed" />
+                                <ContentPresenter VerticalAlignment="Center" />
+                            </Grid>
                         </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Background" Value="#142321">
+                                <Setter TargetName="ActiveBar" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="{StaticResource SurfaceAltBrush}" />
+                    <Setter Property="Background" Value="#151D28" />
                     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                 </Trigger>
                 <Trigger Property="IsKeyboardFocused" Value="True">
@@ -43,7 +52,7 @@
                         <Condition Binding="{Binding DataContext.ActiveWorkspace, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="{x:Static ui:Workspace.Dashboard}" />
                         <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static ui:Workspace.Dashboard}" />
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="#26351E" />
+                    <Setter Property="Background" Value="#142321" />
                     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                 </MultiDataTrigger>
                 <MultiDataTrigger>
@@ -51,7 +60,7 @@
                         <Condition Binding="{Binding DataContext.ActiveWorkspace, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="{x:Static ui:Workspace.Monitoring}" />
                         <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static ui:Workspace.Monitoring}" />
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="#26351E" />
+                    <Setter Property="Background" Value="#142321" />
                     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                 </MultiDataTrigger>
                 <MultiDataTrigger>
@@ -59,7 +68,7 @@
                         <Condition Binding="{Binding DataContext.ActiveWorkspace, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="{x:Static ui:Workspace.Performance}" />
                         <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static ui:Workspace.Performance}" />
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="#26351E" />
+                    <Setter Property="Background" Value="#142321" />
                     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                 </MultiDataTrigger>
                 <MultiDataTrigger>
@@ -67,7 +76,7 @@
                         <Condition Binding="{Binding DataContext.ActiveWorkspace, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="{x:Static ui:Workspace.Battery}" />
                         <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static ui:Workspace.Battery}" />
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="#26351E" />
+                    <Setter Property="Background" Value="#142321" />
                     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                 </MultiDataTrigger>
                 <MultiDataTrigger>
@@ -75,7 +84,7 @@
                         <Condition Binding="{Binding DataContext.ActiveWorkspace, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="{x:Static ui:Workspace.GPU}" />
                         <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static ui:Workspace.GPU}" />
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="#26351E" />
+                    <Setter Property="Background" Value="#142321" />
                     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                 </MultiDataTrigger>
                 <MultiDataTrigger>
@@ -83,7 +92,15 @@
                         <Condition Binding="{Binding DataContext.ActiveWorkspace, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="{x:Static ui:Workspace.Keyboard}" />
                         <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static ui:Workspace.Keyboard}" />
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="#26351E" />
+                    <Setter Property="Background" Value="#142321" />
+                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding DataContext.ActiveWorkspace, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="{x:Static ui:Workspace.Optimizer}" />
+                        <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static ui:Workspace.Optimizer}" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Background" Value="#142321" />
                     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                 </MultiDataTrigger>
                 <MultiDataTrigger>
@@ -91,7 +108,7 @@
                         <Condition Binding="{Binding DataContext.ActiveWorkspace, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="{x:Static ui:Workspace.Diagnostics}" />
                         <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static ui:Workspace.Diagnostics}" />
                     </MultiDataTrigger.Conditions>
-                    <Setter Property="Background" Value="#26351E" />
+                    <Setter Property="Background" Value="#142321" />
                     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                 </MultiDataTrigger>
             </Style.Triggers>
@@ -99,10 +116,15 @@
         <Style x:Key="DashboardMonitoringVisibility" TargetType="FrameworkElement">
             <Setter Property="Visibility" Value="Collapsed" />
             <Style.Triggers>
-                <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.Dashboard}">
+                <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.Monitoring}">
                     <Setter Property="Visibility" Value="Visible" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.Monitoring}">
+            </Style.Triggers>
+        </Style>
+                <Style x:Key="GpuOnlyVisibility" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.GPU}">
                     <Setter Property="Visibility" Value="Visible" />
                 </DataTrigger>
             </Style.Triggers>
@@ -128,14 +150,6 @@
         </Style>
         <Style x:Key="CompactStatusVisibility" TargetType="FrameworkElement">
             <Setter Property="Visibility" Value="Collapsed" />
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.Dashboard}">
-                    <Setter Property="Visibility" Value="Visible" />
-                </DataTrigger>
-                <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.Performance}">
-                    <Setter Property="Visibility" Value="Visible" />
-                </DataTrigger>
-            </Style.Triggers>
         </Style>
         <Style x:Key="MonitoringOnlyVisibility" TargetType="FrameworkElement">
             <Setter Property="Visibility" Value="Collapsed" />
@@ -181,6 +195,14 @@
             <Setter Property="Visibility" Value="Collapsed" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.Keyboard}">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="OptimizerPageVisibility" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.Optimizer}">
                     <Setter Property="Visibility" Value="Visible" />
                 </DataTrigger>
             </Style.Triggers>
@@ -507,10 +529,29 @@
             </Setter>
         </Style>
         <Style x:Key="SafetyModeBadgeStyle" TargetType="Border">
-            <Setter Property="Background" Value="#27351F" />
+            <Setter Property="Background" Value="#132220" />
+            <Setter Property="BorderBrush" Value="#1F3B36" />
+            <Setter Property="BorderThickness" Value="1" />
             <Style.Triggers>
-                <DataTrigger Binding="{Binding FanControl.IsUnlocked}" Value="True">
-                    <Setter Property="Background" Value="#3B2F1A" />
+                <DataTrigger Binding="{Binding HardwareControlUnlocked}" Value="True">
+                    <Setter Property="Background" Value="#262013" />
+                    <Setter Property="BorderBrush" Value="#5C441A" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="DgpuOnlineCardVisibility" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Visible" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsDgpuGated}" Value="True">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="DgpuGatedCardVisibility" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsDgpuGated}" Value="True">
+                    <Setter Property="Visibility" Value="Visible" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -544,7 +585,8 @@
         <KeyBinding Key="D4" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Battery}" />
         <KeyBinding Key="D5" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.GPU}" />
         <KeyBinding Key="D6" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Keyboard}" />
-        <KeyBinding Key="D7" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Diagnostics}" />
+        <KeyBinding Key="D7" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Optimizer}" />
+        <KeyBinding Key="D8" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Diagnostics}" />
     </Window.InputBindings>
     <Grid>
         <Grid.ColumnDefinitions>
@@ -552,53 +594,76 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <Border Grid.Column="0" Background="#101720" BorderBrush="#253140" BorderThickness="0,0,1,0">
-            <DockPanel Margin="22,26,18,22">
+        <Border Grid.Column="0" Background="{StaticResource RailBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="0,0,1,0">
+            <DockPanel Margin="18,22,16,18">
                 <StackPanel DockPanel.Dock="Top">
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,38">
-                        <Border Width="38" Height="38" CornerRadius="12" Background="{StaticResource AccentBrush}" VerticalAlignment="Center">
-                            <TextBlock Text="G6" Foreground="#101710" FontSize="15" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Margin="2,0,0,28">
+                        <Border Width="36" Height="36" CornerRadius="10" Background="{StaticResource SmartAutoGradientBrush}" VerticalAlignment="Center">
+                            <TextBlock Text="G6" Foreground="#061412" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
-                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="G6 CONTROL" FontSize="14" FontWeight="Bold" />
-                            <TextBlock Text="CENTER" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                        <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="G6 CONTROL" FontSize="13.5" FontWeight="Bold" />
+                            <TextBlock Text="v3.0 · Fluent" FontSize="10" Foreground="{StaticResource MutedBrush}" />
                         </StackPanel>
                     </StackPanel>
-                    <TextBlock Text="WORKSPACE" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="4,0,0,12" />
+                    <TextBlock Text="WORKSPACES" FontSize="9.5" FontWeight="Bold" Foreground="#5B6B7F" Margin="8,0,0,10" />
                     <Button Style="{StaticResource WorkspaceNavigationButton}" Tag="{x:Static ui:Workspace.Dashboard}" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Dashboard}" AutomationProperties.Name="Dashboard workspace">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="▦" Foreground="{StaticResource AccentBrush}" FontSize="17" Margin="0,0,12,0" />
-                            <TextBlock Text="Dashboard" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="13" FontWeight="SemiBold" />
+                            <Path Data="M2,2 H8 V8 H2 Z M10,2 H16 V8 H10 Z M2,10 H8 V16 H2 Z M10,10 H16 V16 H10 Z" Stroke="{StaticResource AccentBrush}" StrokeThickness="1.4" Width="15" Height="15" Stretch="Uniform" Margin="0,0,12,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Dashboard" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                     <Button Style="{StaticResource WorkspaceNavigationButton}" Tag="{x:Static ui:Workspace.Monitoring}" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Monitoring}" AutomationProperties.Name="Monitoring workspace">
-                        <StackPanel Orientation="Horizontal"><TextBlock Text="◷" Foreground="{StaticResource AccentBrush}" FontSize="15" Margin="0,0,12,0" /><TextBlock Text="Monitoring" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="13" /></StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M1,9 H4 L6.5,3 L10.5,15 L13,9 H17" Stroke="{StaticResource CyanAccentBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" Margin="0,0,12,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Monitoring" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="12.5" VerticalAlignment="Center" />
+                        </StackPanel>
                     </Button>
                     <Button Style="{StaticResource WorkspaceNavigationButton}" Tag="{x:Static ui:Workspace.Performance}" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Performance}" AutomationProperties.Name="Performance workspace">
-                        <StackPanel Orientation="Horizontal"><TextBlock Text="◈" Foreground="{StaticResource AccentBrush}" FontSize="15" Margin="0,0,12,0" /><TextBlock Text="Performance" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="13" /></StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M9,1 L2,10 H8 L7,17 L16,7 H10 Z" Stroke="{StaticResource EditingAccentBrush}" StrokeThickness="1.4" StrokeLineJoin="Round" Width="15" Height="15" Stretch="Uniform" Margin="0,0,12,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Performance" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="12.5" VerticalAlignment="Center" />
+                        </StackPanel>
                     </Button>
                     <Button Style="{StaticResource WorkspaceNavigationButton}" Tag="{x:Static ui:Workspace.Battery}" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Battery}" AutomationProperties.Name="Battery workspace">
-                        <StackPanel Orientation="Horizontal"><TextBlock Text="▤" Foreground="{StaticResource AccentBrush}" FontSize="15" Margin="0,0,12,0" /><TextBlock Text="Battery" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="13" /></StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M1,4 H14 V14 H1 Z M14,7 H16.5 V11 H14 M4,7 V11 M7.5,7 V11" Stroke="{StaticResource AccentBrush}" StrokeThickness="1.4" Width="15" Height="15" Stretch="Uniform" Margin="0,0,12,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Battery" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="12.5" VerticalAlignment="Center" />
+                        </StackPanel>
                     </Button>
                     <Button Style="{StaticResource WorkspaceNavigationButton}" Tag="{x:Static ui:Workspace.GPU}" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.GPU}" AutomationProperties.Name="GPU workspace">
-                        <StackPanel Orientation="Horizontal"><TextBlock Text="⌁" Foreground="{StaticResource AccentBrush}" FontSize="15" Margin="0,0,12,0" /><TextBlock Text="GPU" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="13" /></StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M3,4 H15 V14 H3 Z M6,7 H12 V11 H6 Z M6,1 V4 M12,1 V4 M6,14 V17 M12,14 V17" Stroke="{StaticResource GamingAccentBrush}" StrokeThickness="1.35" Width="15" Height="15" Stretch="Uniform" Margin="0,0,12,0" VerticalAlignment="Center" />
+                            <TextBlock Text="GPU" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="12.5" VerticalAlignment="Center" />
+                        </StackPanel>
                     </Button>
                     <Button Style="{StaticResource WorkspaceNavigationButton}" Tag="{x:Static ui:Workspace.Keyboard}" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Keyboard}" AutomationProperties.Name="Keyboard workspace">
-                        <StackPanel Orientation="Horizontal"><TextBlock Text="⌨" Foreground="{StaticResource AccentBrush}" FontSize="15" Margin="0,0,12,0" /><TextBlock Text="Keyboard" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="13" /></StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M1,4 H17 V14 H1 Z M4,7 H5 M8,7 H9 M12,7 H14 M4,10.5 H14" Stroke="{StaticResource EntertainmentAccentBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" Margin="0,0,12,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Keyboard" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="12.5" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource WorkspaceNavigationButton}" Tag="{x:Static ui:Workspace.Optimizer}" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Optimizer}" AutomationProperties.Name="Optimizer workspace">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M9,1 A8,8 0 1,1 8.9,1 Z M9,5 V9 L12,11" Stroke="{StaticResource StudyAccentBrush}" StrokeThickness="1.4" StrokeStartLineCap="Round" Width="15" Height="15" Stretch="Uniform" Margin="0,0,12,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Optimizer" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="12.5" VerticalAlignment="Center" />
+                        </StackPanel>
                     </Button>
                     <Button Style="{StaticResource WorkspaceNavigationButton}" Tag="{x:Static ui:Workspace.Diagnostics}" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Diagnostics}" AutomationProperties.Name="Diagnostics workspace">
-                        <StackPanel Orientation="Horizontal"><TextBlock Text="⌕" Foreground="{StaticResource AccentBrush}" FontSize="17" Margin="0,0,12,0" /><TextBlock Text="Diagnostics" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="13" /></StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M7,2 A5,5 0 1,1 6.9,2 Z M11,11 L16,16" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" Width="15" Height="15" Stretch="Uniform" Margin="0,0,12,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Diagnostics" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="12.5" VerticalAlignment="Center" />
+                        </StackPanel>
                     </Button>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom">
-                    <Border Style="{StaticResource SafetyModeBadgeStyle}" CornerRadius="12" Padding="13" Margin="0,0,0,12">
+                    <Border Style="{StaticResource SafetyModeBadgeStyle}" CornerRadius="10" Padding="12" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="{Binding SafetyModeLabel}" FontSize="9" Style="{StaticResource SafetyModeLabelStyle}" />
-                            <TextBlock Text="{Binding BuildLabel}" FontSize="12" Margin="0,7,0,0" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding FanControl.StatusMessage}" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding SafetyModeLabel}" FontSize="9" FontWeight="Bold" Style="{StaticResource SafetyModeLabelStyle}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding BuildLabel}" FontSize="11" Margin="0,5,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
-                    <TextBlock Text="G6 Control Center is an independent project." TextWrapping="Wrap" Foreground="#667589" FontSize="10" />
+                    <TextBlock Text="Pure Win32 · Zero Vendor DLLs" TextWrapping="Wrap" Foreground="#526072" FontSize="9.5" HorizontalAlignment="Center" />
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -618,6 +683,347 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+
+                <!-- v3.0.0 Next-Gen Dashboard: 5-Mode Performance Dock + Minimal Toolbar + 4-Card Circular Gauge Hero + Quick Actions -->
+                <StackPanel Style="{StaticResource DashboardOnlyVisibility}" Margin="0,0,12,0">
+                    <!-- 1. Unified 5-Mode Performance Dock -->
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.35*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- #1 Hero Card: Smart Auto (Adaptive) -->
+                        <Button Grid.Column="0" Command="{Binding ToggleSmartAutoCommand}" Margin="0,0,10,0" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Card" Background="#121821" BorderBrush="#1F2937" BorderThickness="1.5" CornerRadius="12" Padding="14,13">
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,0,6">
+                                                <Border x:Name="StatePill" DockPanel.Dock="Right" Background="#1E293B" CornerRadius="10" Padding="8,2.5">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Ellipse x:Name="StateDot" Width="6" Height="6" Fill="#64748B" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                                        <TextBlock x:Name="StateLabel" Text="{Binding SmartAutoBadgeText}" FontSize="8.5" FontWeight="Bold" Foreground="#94A3B8" />
+                                                    </StackPanel>
+                                                </Border>
+                                                <TextBlock Text="SMART AUTO" FontSize="9" FontWeight="Bold" Foreground="#06B6D4" VerticalAlignment="Center" />
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding SmartAutoTierBadge}" FontSize="15" FontWeight="SemiBold" Foreground="#F1F5F9" />
+                                            <TextBlock Text="{Binding SmartAutoTriggerText}" FontSize="9.5" Foreground="#8B9BB0" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsSmartAutoActive}" Value="True">
+                                            <Setter TargetName="Card" Property="Background" Value="#0E1F21" />
+                                            <Setter TargetName="Card" Property="BorderBrush" Value="#10B981" />
+                                            <Setter TargetName="StatePill" Property="Background" Value="#0D332B" />
+                                            <Setter TargetName="StateDot" Property="Fill" Value="#10B981" />
+                                            <Setter TargetName="StateLabel" Property="Foreground" Value="#34D399" />
+                                        </DataTrigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Card" Property="BorderBrush" Value="#06B6D4" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+
+                        <!-- #2 Study (Blue Accent) -->
+                        <Button Grid.Column="1" Command="{Binding ApplyMasterProfileCommand}" CommandParameter="Study" Margin="0,0,10,0" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Card" Background="#121821" BorderBrush="#1F2937" BorderThickness="1.5" CornerRadius="12" Padding="13,13">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                <Ellipse Width="7" Height="7" Fill="#3B82F6" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                <TextBlock Text="STUDY" FontSize="9" FontWeight="Bold" Foreground="#60A5FA" />
+                                            </StackPanel>
+                                            <TextBlock Text="Study" FontSize="14.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="60 Hz · Silent · 25/35W" FontSize="9" Foreground="#8B9BB0" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsStudyActive}" Value="True">
+                                            <Setter TargetName="Card" Property="Background" Value="#111C2D" />
+                                            <Setter TargetName="Card" Property="BorderBrush" Value="#3B82F6" />
+                                        </DataTrigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Card" Property="BorderBrush" Value="#3B82F6" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+
+                        <!-- #3 Entertainment (Violet Accent) -->
+                        <Button Grid.Column="2" Command="{Binding ApplyMasterProfileCommand}" CommandParameter="Entertainment" Margin="0,0,10,0" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Card" Background="#121821" BorderBrush="#1F2937" BorderThickness="1.5" CornerRadius="12" Padding="13,13">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                <Ellipse Width="7" Height="7" Fill="#8B5CF6" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                <TextBlock Text="MEDIA" FontSize="9" FontWeight="Bold" Foreground="#A78BFA" />
+                                            </StackPanel>
+                                            <TextBlock Text="Entertainment" FontSize="14.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="Balanced · 35/55W · Eco" FontSize="9" Foreground="#8B9BB0" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsEntertainmentActive}" Value="True">
+                                            <Setter TargetName="Card" Property="Background" Value="#1B162C" />
+                                            <Setter TargetName="Card" Property="BorderBrush" Value="#8B5CF6" />
+                                        </DataTrigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Card" Property="BorderBrush" Value="#8B5CF6" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+
+                        <!-- #4 Editing (Amber Accent) -->
+                        <Button Grid.Column="3" Command="{Binding ApplyMasterProfileCommand}" CommandParameter="Editing" Margin="0,0,10,0" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Card" Background="#121821" BorderBrush="#1F2937" BorderThickness="1.5" CornerRadius="12" Padding="13,13">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                <Ellipse Width="7" Height="7" Fill="#F59E0B" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                <TextBlock Text="CREATIVE" FontSize="9" FontWeight="Bold" Foreground="#FBBF24" />
+                                            </StackPanel>
+                                            <TextBlock Text="Editing" FontSize="14.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="165 Hz · 55/95W · Clean" FontSize="9" Foreground="#8B9BB0" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsEditingActive}" Value="True">
+                                            <Setter TargetName="Card" Property="Background" Value="#251C10" />
+                                            <Setter TargetName="Card" Property="BorderBrush" Value="#F59E0B" />
+                                        </DataTrigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Card" Property="BorderBrush" Value="#F59E0B" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+
+                        <!-- #5 Gaming (Crimson/Coral Accent) -->
+                        <Button Grid.Column="4" Command="{Binding ApplyMasterProfileCommand}" CommandParameter="Gaming" Cursor="Hand" Background="Transparent" BorderThickness="0" Padding="0">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Card" Background="#121821" BorderBrush="#1F2937" BorderThickness="1.5" CornerRadius="12" Padding="13,13">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                <Ellipse Width="7" Height="7" Fill="#F43F5E" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                <TextBlock Text="MAX FPS" FontSize="9" FontWeight="Bold" Foreground="#FB7185" />
+                                            </StackPanel>
+                                            <TextBlock Text="Gaming" FontSize="14.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="165 Hz · Boost + Cap" FontSize="9" Foreground="#8B9BB0" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsGamingActive}" Value="True">
+                                            <Setter TargetName="Card" Property="Background" Value="#271219" />
+                                            <Setter TargetName="Card" Property="BorderBrush" Value="#F43F5E" />
+                                        </DataTrigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Card" Property="BorderBrush" Value="#F43F5E" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </Grid>
+
+                    <!-- 2. Minimal Control Toolbar Strip -->
+                    <Border Background="#0F151D" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,0,0,14">
+                        <StackPanel>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <CheckBox Content="Auto 60/165Hz on AC/Battery"
+                                              IsChecked="{Binding AutoSwitchRefreshOnPowerChange, Mode=TwoWay}"
+                                              Foreground="#CBD5E1" FontSize="10" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                    <TextBlock Text="{Binding MasterProfileStatus}" FontSize="9.5" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" MaxWidth="340" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <ToggleButton Content="{Binding QuickArmLabel}"
+                                              Style="{StaticResource FanControlUnlockToggle}"
+                                              IsChecked="{Binding QuickArmFansAndCpu, Mode=TwoWay}"
+                                              Padding="10,4" FontSize="9.5" Margin="0,0,12,0" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <Expander Header="Manage Smart Auto Game &amp; Editing Apps" Foreground="{StaticResource MutedBrush}" FontSize="9.5" Margin="0,4,0,0">
+                                <UniformGrid Columns="2" Margin="0,8,0,0">
+                                    <StackPanel Margin="0,0,10,0">
+                                        <TextBlock Text="GAMING PROCESSES" FontSize="8" FontWeight="Bold" Foreground="#FB7185" Margin="0,0,0,4" />
+                                        <DockPanel Margin="0,0,0,4">
+                                            <Button DockPanel.Dock="Right" Content="Add" Style="{StaticResource DiagnosticActionButton}"
+                                                    Command="{Binding AddGameProcessCommand}" Padding="9,4" Margin="4,0,0,0" FontSize="9" />
+                                            <TextBox Text="{Binding NewGameProcess, UpdateSourceTrigger=PropertyChanged}"
+                                                     Background="#17212C" Foreground="{StaticResource TextBrush}"
+                                                     BorderBrush="#2A3948" BorderThickness="1" Padding="6,4" FontSize="10" />
+                                        </DockPanel>
+                                        <ItemsControl ItemsSource="{Binding CustomGameProcesses}">
+                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Content="{Binding}" Style="{StaticResource DiagnosticActionButton}"
+                                                            Command="{Binding DataContext.RemoveGameProcessCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                            CommandParameter="{Binding}" Padding="6,2" Margin="0,0,4,4" FontSize="9" ToolTip="Click to remove" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="EDITING PROCESSES" FontSize="8" FontWeight="Bold" Foreground="#FBBF24" Margin="0,0,0,4" />
+                                        <DockPanel Margin="0,0,0,4">
+                                            <Button DockPanel.Dock="Right" Content="Add" Style="{StaticResource DiagnosticActionButton}"
+                                                    Command="{Binding AddEditingProcessCommand}" Padding="9,4" Margin="4,0,0,0" FontSize="9" />
+                                            <TextBox Text="{Binding NewEditingProcess, UpdateSourceTrigger=PropertyChanged}"
+                                                     Background="#17212C" Foreground="{StaticResource TextBrush}"
+                                                     BorderBrush="#2A3948" BorderThickness="1" Padding="6,4" FontSize="10" />
+                                        </DockPanel>
+                                        <ItemsControl ItemsSource="{Binding CustomEditingProcesses}">
+                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Content="{Binding}" Style="{StaticResource DiagnosticActionButton}"
+                                                            Command="{Binding DataContext.RemoveEditingProcessCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                            CommandParameter="{Binding}" Padding="6,2" Margin="0,0,4,4" FontSize="9" ToolTip="Click to remove" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </UniformGrid>
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 3. 4-Card Live Telemetry Hero Row (Circular Arc Gauges) -->
+                    <UniformGrid Columns="4" Margin="0,0,0,14">
+                        <!-- CPU Gauge Card -->
+                        <Border Style="{StaticResource GlassCard}" Margin="0,0,10,0">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock Text="CPU" FontSize="9.5" FontWeight="Bold" Foreground="#06B6D4" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                                <ui:CircularGaugeControl Value="{Binding CpuTemperaturePercent}" Minimum="0" Maximum="100"
+                                                         Size="104" StrokeThickness="7.5" ArcBrush="#06B6D4"
+                                                         PrimaryText="{Binding CpuTemperatureValue}"
+                                                         SecondaryText="{Binding CpuValue, StringFormat=Load {0}}" />
+                                <TextBlock Text="{Binding CpuClockValue}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,8,0,2" Typography.NumeralAlignment="Tabular" />
+                                <Border Background="#182230" CornerRadius="6" Padding="7,2.5" HorizontalAlignment="Center" Margin="0,2,0,0">
+                                    <TextBlock Text="{Binding SystemControls.CpuTurboBoostLabel, StringFormat=Turbo: {0}}" FontSize="8.5" Foreground="#94A3B8" />
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- GPU Gauge Card (RTX 4060 Online OR iGPU Mode · dGPU Gated) -->
+                        <Border Style="{StaticResource GlassCard}" Margin="0,0,10,0">
+                            <Grid>
+                                <StackPanel Style="{StaticResource DgpuOnlineCardVisibility}" HorizontalAlignment="Center">
+                                    <TextBlock Text="RTX 4060" FontSize="9.5" FontWeight="Bold" Foreground="#10B981" HorizontalAlignment="Center" Margin="0,0,0,8" />
+                                    <ui:CircularGaugeControl Value="{Binding GpuTemperaturePercent}" Minimum="0" Maximum="100"
+                                                             Size="104" StrokeThickness="7.5" ArcBrush="#10B981"
+                                                             PrimaryText="{Binding GpuTemperatureValue}"
+                                                             SecondaryText="{Binding GpuUsageValue, StringFormat=Load {0}}" />
+                                    <TextBlock Text="{Binding GpuPowerValue}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,8,0,2" Typography.NumeralAlignment="Tabular" />
+                                    <Border Background="#142925" CornerRadius="6" Padding="7,2.5" HorizontalAlignment="Center" Margin="0,2,0,0">
+                                        <TextBlock Text="{Binding GpuCoreClockValue}" FontSize="8.5" Foreground="#34D399" />
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel Style="{StaticResource DgpuGatedCardVisibility}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Border Background="#1B2432" CornerRadius="8" Padding="9,3" HorizontalAlignment="Center" Margin="0,0,0,10">
+                                        <TextBlock Text="iGPU Mode · dGPU Gated" FontSize="8.5" FontWeight="Bold" Foreground="#94A3B8" />
+                                    </Border>
+                                    <TextBlock Text="Intel UHD" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="{Binding IntelGpuCoreClockValue}" FontSize="13" Foreground="#06B6D4" HorizontalAlignment="Center" Margin="0,6,0,2" Typography.NumeralAlignment="Tabular" />
+                                    <TextBlock Text="{Binding IntelGpuSharedMemoryValue, StringFormat=Shared VRAM: {0}}" FontSize="9.5" Foreground="#8B9BB0" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                    <TextBlock Text="RTX 4060 sleeping (0W)" FontSize="8.5" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Fans & Thermals Card -->
+                        <Border Style="{StaticResource GlassCard}" Margin="0,0,10,0">
+                            <StackPanel VerticalAlignment="Center">
+                                <DockPanel Margin="0,0,0,14">
+                                    <Border DockPanel.Dock="Right" Background="#162230" CornerRadius="6" Padding="7,2.5">
+                                        <TextBlock Text="{Binding FanControl.ModeBadge}" FontSize="8.5" FontWeight="Bold" Foreground="#06B6D4" />
+                                    </Border>
+                                    <TextBlock Text="COOLING" FontSize="9.5" FontWeight="Bold" Foreground="#8B9BB0" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding CpuFanRpmValue}" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" />
+                                    <TextBlock Text="CPU Fan" FontSize="10" Foreground="#94A3B8" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <ProgressBar Style="{StaticResource MetricProgress}" Maximum="100" Value="{Binding CpuFanDutyPercent, Mode=OneWay}" Height="6" Margin="0,0,0,14" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding GpuFanRpmValue}" FontSize="13" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" />
+                                    <TextBlock Text="GPU Fan" FontSize="10" Foreground="#94A3B8" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <ProgressBar Style="{StaticResource MetricProgress}" Maximum="100" Value="{Binding GpuFanDutyPercent, Mode=OneWay}" Height="6" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Battery & Power Card -->
+                        <Border Style="{StaticResource GlassCard}">
+                            <StackPanel VerticalAlignment="Center">
+                                <DockPanel Margin="0,0,0,8">
+                                    <Border DockPanel.Dock="Right" Background="#142925" CornerRadius="6" Padding="7,2.5">
+                                        <TextBlock Text="{Binding SystemControls.BatteryCapBadge}" FontSize="8.5" FontWeight="Bold" Foreground="#34D399" />
+                                    </Border>
+                                    <TextBlock Text="BATTERY" FontSize="9.5" FontWeight="Bold" Foreground="#8B9BB0" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock Text="{Binding BatteryTelemetry.ChargePercent}" FontSize="30" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Margin="0,2,0,4" />
+                                <TextBlock Text="{Binding BatteryTelemetry.PowerSource}" FontSize="10.5" Foreground="#CBD5E1" />
+                                <TextBlock Text="{Binding BatteryTelemetry.ChargeRate}" FontSize="10" Foreground="#8B9BB0" Margin="0,6,0,0" Typography.NumeralAlignment="Tabular" />
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+
+                    <!-- 4. Quick Actions Bar -->
+                    <Border Background="#121821" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="12" Padding="14,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <!-- 60/165 Hz Segmented Pill -->
+                            <Border Grid.Column="0" Background="#0B0F14" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="8" Padding="3" Margin="0,0,14,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="60 Hz" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.SwitchRefreshRateCommand}" CommandParameter="60"
+                                            BorderThickness="0" Padding="11,5" FontSize="10" Margin="0,0,2,0" />
+                                    <Button Content="165 Hz" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.SwitchRefreshRateCommand}" CommandParameter="165"
+                                            BorderThickness="0" Padding="11,5" FontSize="10" />
+                                </StackPanel>
+                            </Border>
+                            <!-- Active Power Plan Pill -->
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="POWER PLAN" FontSize="8" FontWeight="Bold" Foreground="#64748B" />
+                                <TextBlock Text="{Binding ReadOnlyStatus.ActivePowerPlan}" FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <!-- Keyboard Quick Chip -->
+                            <Button Grid.Column="2" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Keyboard}"
+                                    Padding="12,6" Margin="0,0,10,0" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="7" Height="7" Fill="#8B5CF6" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding KeyboardQuickChip}" FontSize="10" />
+                                </StackPanel>
+                            </Button>
+                            <!-- 1-Click Clean RAM Shortcut -->
+                            <Button Grid.Column="3" Content="Clean RAM" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding QuickCleanRamCommand}"
+                                    Padding="13,6" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
 
                 <Border Style="{StaticResource MonitoringOnlyVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="16" Padding="18" Margin="0,0,0,20">
                     <StackPanel>
@@ -776,7 +1182,7 @@
                 </UniformGrid>
 
 
-                <Grid Style="{StaticResource DashboardGpuVisibility}" Margin="0,30,0,14">
+                <Grid Style="{StaticResource GpuOnlyVisibility}" Margin="0,12,0,14">
                     <StackPanel>
                         <TextBlock Text="GRAPHICS PROCESSOR" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
                         <TextBlock Text="{Binding GpuName}" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,3" />
@@ -785,7 +1191,7 @@
                                Foreground="{StaticResource MutedBrush}" FontSize="10" TextWrapping="Wrap" MaxWidth="360" />
                 </Grid>
 
-                <UniformGrid Style="{StaticResource DashboardGpuVisibility}" Columns="3">
+                <UniformGrid Style="{StaticResource GpuOnlyVisibility}" Columns="3">
                     <Border Style="{StaticResource MetricCard}">
                         <StackPanel>
                             <TextBlock Text="GPU UTILIZATION" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
@@ -837,7 +1243,7 @@
                     </Border>
                 </UniformGrid>
 
-                <Border Style="{StaticResource DashboardGpuVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="16" Padding="18" Margin="0,0,0,18">
+                <Border Style="{StaticResource GpuOnlyVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="16" Padding="18" Margin="0,0,0,18">
                     <StackPanel>
                         <TextBlock Text="INTEL UHD GRAPHICS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,12" />
                         <UniformGrid Columns="4">
@@ -858,6 +1264,96 @@
                                 <TextBlock Text="{Binding IntelGpuSharedMemoryValue}" FontSize="16" Margin="0,5,0,0" />
                             </StackPanel>
                         </UniformGrid>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource GpuOnlyVisibility}" Background="{StaticResource SurfaceBrush}" BorderBrush="#263544" BorderThickness="1" CornerRadius="16" Padding="18" Margin="0,0,0,18">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="GPU TUNING · RTX 4060 (NVML)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                <TextBlock Text="{Binding GpuTuning.StatusMessage}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,12,0" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Reset GPU Default" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding GpuTuning.ResetDefaultCommand}" Padding="12,7" Margin="0,0,8,0" VerticalAlignment="Center" />
+                            <ToggleButton Grid.Column="2" Content="{Binding GpuUnlockToggleLabel}"
+                                          Style="{StaticResource FanControlUnlockToggle}"
+                                          IsChecked="{Binding GpuTuningUnlocked, Mode=TwoWay}"
+                                          IsEnabled="{Binding GpuTuning.IsNvidiaAvailable}" VerticalAlignment="Center" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                            <Button Content="Stock Default" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding GpuTuning.ApplyPresetCommand}" CommandParameter="Stock" Padding="11,6" Margin="0,0,8,0" />
+                            <Button Content="Cool &amp; Efficient (1800 MHz Cap)" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding GpuTuning.ApplyPresetCommand}" CommandParameter="Efficient" Padding="11,6" Margin="0,0,8,0" />
+                            <Button Content="Gaming OC (+120 / +400)" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding GpuTuning.ApplyPresetCommand}" CommandParameter="GamingOC" Padding="11,6" Margin="0,0,8,0" />
+                            <Button Content="Refresh Power Limit" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding GpuTuning.RefreshPowerLimitCommand}" Padding="11,6" />
+                        </StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="150" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="72" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Core Clock Offset" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,0,8" />
+                            <Slider Grid.Row="0" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="-250" Maximum="200" TickFrequency="15" IsSnapToTickEnabled="True" IsEnabled="{Binding GpuTuning.AreGpuOffsetsEditable}" Value="{Binding GpuTuning.CoreOffsetMHz, Mode=TwoWay}" />
+                            <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,8">
+                                <Border Visibility="{Binding GpuTuning.VbiosLockedBadgeVisibility}" Background="#3B2F1A" CornerRadius="4" Padding="4,1" Margin="0,0,4,0">
+                                    <TextBlock Text="VBIOS Locked" FontSize="7" Foreground="#F2B84B" />
+                                </Border>
+                                <TextBlock Text="{Binding GpuTuning.CoreOffsetMHz, StringFormat={}{0:+#;-#;0} MHz}" FontSize="10" />
+                            </StackPanel>
+                            <TextBlock Grid.Row="1" Text="Memory Clock Offset" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,0,8" />
+                            <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="-500" Maximum="1000" TickFrequency="50" IsSnapToTickEnabled="True" IsEnabled="{Binding GpuTuning.AreGpuOffsetsEditable}" Value="{Binding GpuTuning.MemoryOffsetMHz, Mode=TwoWay}" />
+                            <StackPanel Grid.Row="1" Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,8">
+                                <Border Visibility="{Binding GpuTuning.VbiosLockedBadgeVisibility}" Background="#3B2F1A" CornerRadius="4" Padding="4,1" Margin="0,0,4,0">
+                                    <TextBlock Text="VBIOS Locked" FontSize="7" Foreground="#F2B84B" />
+                                </Border>
+                                <TextBlock Text="{Binding GpuTuning.MemoryOffsetMHz, StringFormat={}{0:+#;-#;0} MHz}" FontSize="10" />
+                            </StackPanel>
+                            <CheckBox Grid.Row="2" Content="Max Clock Cap" IsChecked="{Binding GpuTuning.IsClockLockEnabled, Mode=TwoWay}" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" Margin="0,0,0,8" />
+                            <Slider Grid.Row="2" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="1200" Maximum="2550" TickFrequency="50" IsSnapToTickEnabled="True" IsEnabled="{Binding GpuTuning.IsClockLockEnabled}" Value="{Binding GpuTuning.MaxClockLockMHz, Mode=TwoWay}" />
+                            <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding GpuTuning.MaxClockLockMHz, StringFormat={}{0} MHz}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,8" />
+                            <TextBlock Grid.Row="3" Text="Power Limit (TGP)" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding GpuTuning.PowerLimitSummary}" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="6,0,0,0" />
+                            <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding GpuTuning.PowerLimitWatts, StringFormat={}{0} W}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <TextBlock Text="QUICK CLOCK CAP:" FontSize="9" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <Button Content="Unlocked" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding GpuTuning.SetClockCapQuickCommand}" CommandParameter="0"
+                                    IsEnabled="{Binding GpuTuning.CanApplyGpuClockCap}" Padding="10,5" Margin="0,0,6,0" FontSize="10" />
+                            <Button Content="1500 MHz Quiet" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding GpuTuning.SetClockCapQuickCommand}" CommandParameter="1500"
+                                    IsEnabled="{Binding GpuTuning.CanApplyGpuClockCap}" Padding="10,5" Margin="0,0,6,0" FontSize="10" />
+                            <Button Content="1800 MHz Cool" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding GpuTuning.SetClockCapQuickCommand}" CommandParameter="1800"
+                                    IsEnabled="{Binding GpuTuning.CanApplyGpuClockCap}" Padding="10,5" Margin="0,0,6,0" FontSize="10" />
+                            <Button Content="2100 MHz Balanced" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding GpuTuning.SetClockCapQuickCommand}" CommandParameter="2100"
+                                    IsEnabled="{Binding GpuTuning.CanApplyGpuClockCap}" Padding="10,5" FontSize="10" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Apply GPU Tuning" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding GpuTuning.ApplyTuningCommand}"
+                                    IsEnabled="{Binding GpuTuning.CanTune}" Padding="14,7" Margin="0,0,10,0" />
+                            <Button Content="Relaunch as Admin" Style="{StaticResource DiagnosticActionButton}"
+                                    Visibility="{Binding GpuTuning.RelaunchAdminVisibility}"
+                                    Click="RelaunchAsAdmin_Click" Padding="12,7" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
@@ -889,36 +1385,7 @@
                         <StackPanel>
                             <TextBlock Text="CPU PACKAGE POWER" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
                             <TextBlock Text="{Binding CpuPowerValue}" FontSize="34" FontWeight="SemiBold" Margin="0,16,0,13" />
-                            <TextBlock Text="Reported package power; unavailable when not exposed" FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Border>
-                </UniformGrid>
-
-                <UniformGrid Style="{StaticResource DashboardOnlyVisibility}" Columns="2" Margin="0,0,0,18">
-                    <Border Style="{StaticResource MetricCard}">
-                        <StackPanel>
-                            <DockPanel>
-                                <Border DockPanel.Dock="Right" Background="#202B37" CornerRadius="8" Padding="7,3">
-                                    <TextBlock Text="{Binding FanControl.ModeBadge}" FontSize="8" Foreground="{StaticResource AccentBrush}" />
-                                </Border>
-                                <TextBlock Text="CPU FAN" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
-                            </DockPanel>
-                            <TextBlock Text="{Binding CpuFanRpmValue}" FontSize="28" FontWeight="SemiBold" Margin="0,12,0,8" />
-                            <ProgressBar Style="{StaticResource MetricProgress}" Maximum="100" Value="{Binding CpuFanDutyPercent, Mode=OneWay}" />
-                            <TextBlock Text="{Binding CpuFanDutyValue}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" />
-                        </StackPanel>
-                    </Border>
-                    <Border Style="{StaticResource MetricCard}">
-                        <StackPanel>
-                            <DockPanel>
-                                <Border DockPanel.Dock="Right" Background="#202B37" CornerRadius="8" Padding="7,3">
-                                    <TextBlock Text="{Binding FanControl.ModeBadge}" FontSize="8" Foreground="{StaticResource AccentBrush}" />
-                                </Border>
-                                <TextBlock Text="GPU FAN" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
-                            </DockPanel>
-                            <TextBlock Text="{Binding GpuFanRpmValue}" FontSize="28" FontWeight="SemiBold" Margin="0,12,0,8" />
-                            <ProgressBar Style="{StaticResource MetricProgress}" Maximum="100" Value="{Binding GpuFanDutyPercent, Mode=OneWay}" />
-                            <TextBlock Text="{Binding GpuFanDutyValue}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" />
+                            <TextBlock Text="{Binding CpuPowerDetail}" FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
                 </UniformGrid>
@@ -1003,7 +1470,7 @@
                                         </DockPanel>
                                         <Grid>
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="2*" />
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="Auto" />
                                                 <ColumnDefinition Width="Auto" />
@@ -1022,28 +1489,24 @@
                                             </ComboBox>
                                             <Button Grid.Column="1" Content="Apply Preset" Style="{StaticResource DiagnosticActionButton}"
                                                     Command="{Binding FanControl.ApplyPresetCommand}"
-                                                    IsEnabled="{Binding FanControl.CanApplyPreset}" Padding="10,6" Margin="0,0,6,0" />
+                                                    IsEnabled="{Binding FanControl.CanApplyPreset}" Padding="11,6" Margin="0,0,6,0" />
                                             <Button Grid.Column="2" Content="Reset Factory" Style="{StaticResource DiagnosticActionButton}"
                                                     Command="{Binding FanControl.ResetFactoryPresetsCommand}"
-                                                    IsEnabled="{Binding FanControl.CanResetFactoryPresets}" Padding="10,6" Margin="0,0,6,0" />
+                                                    IsEnabled="{Binding FanControl.CanResetFactoryPresets}" Padding="11,6" Margin="0,0,6,0" />
                                             <Button Grid.Column="3" Content="Delete" Style="{StaticResource DiagnosticActionButton}"
                                                     Command="{Binding FanControl.DeletePresetCommand}"
-                                                    IsEnabled="{Binding FanControl.CanDeletePreset}" Padding="10,6" />
+                                                    IsEnabled="{Binding FanControl.CanDeletePreset}" Padding="11,6" />
                                         </Grid>
-                                        <Grid Margin="0,8,0,0">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBox Grid.Column="0" Text="{Binding FanControl.NewPresetName, UpdateSourceTrigger=PropertyChanged}"
-                                                     Background="#101720" Foreground="{StaticResource TextBrush}"
-                                                     BorderBrush="#2A3948" BorderThickness="1" Padding="8,5" FontSize="11"
-                                                     CaretBrush="{StaticResource AccentBrush}" Margin="0,0,8,0"
-                                                     AutomationProperties.Name="New preset name" />
-                                            <Button Grid.Column="1" Content="Save Current" Style="{StaticResource DiagnosticActionButton}"
+                                        <DockPanel Margin="0,8,0,0">
+                                            <Button DockPanel.Dock="Right" Content="Save Current" Style="{StaticResource DiagnosticActionButton}"
                                                     Command="{Binding FanControl.SaveCurrentPresetCommand}"
-                                                    IsEnabled="{Binding FanControl.CanSavePreset}" Padding="10,6" />
-                                        </Grid>
+                                                    IsEnabled="{Binding FanControl.CanSavePreset}" Padding="14,6" Margin="8,0,0,0" />
+                                            <TextBox Text="{Binding FanControl.NewPresetName, UpdateSourceTrigger=PropertyChanged}"
+                                                     Background="#0E141C" Foreground="{StaticResource TextBrush}"
+                                                     BorderBrush="#1F2937" BorderThickness="1" Padding="9,6" FontSize="11"
+                                                     CaretBrush="{StaticResource AccentBrush}"
+                                                     AutomationProperties.Name="New preset name" />
+                                        </DockPanel>
                                         <TextBlock Text="Presets are saved locally in presets.json (no NVRAM writes). Applying requires Armed mode."
                                                    FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
@@ -1177,29 +1640,181 @@
                     </StackPanel>
                 </Border>
 
-                <Border Style="{StaticResource DashboardOnlyVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="18" Padding="22" Margin="0,0,16,0">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="HARDWARE CONTROL" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
-                            <TextBlock Text="Verified read-only CLV0001 telemetry is available." FontSize="15" FontWeight="SemiBold" Margin="0,8,0,5" />
-                            <TextBlock Text="CLV0001 fan control is opt-in, session-unlocked, audited, and auto-reverted by default. All other OEM hardware writes remain blocked." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" MaxWidth="650" />
-                            <TextBlock Text="{Binding CapabilitySummary}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="650" />
-                        </StackPanel>
-                        <Border Grid.Column="1" Style="{StaticResource SafetyModeBadgeStyle}" CornerRadius="10" Padding="12,8" VerticalAlignment="Center" Margin="20,0,0,0">
-                            <TextBlock Text="{Binding SafetyModeLabel}" Style="{StaticResource SafetyModeLabelStyle}" FontSize="10" FontWeight="Bold" />
-                        </Border>
-                    </Grid>
-                </Border>
-
-                <Border Style="{StaticResource WorkspacePageVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="18" Padding="22" Margin="0,0,16,0">
+                <Border Style="{StaticResource WorkspacePageVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="16" Padding="20" Margin="0,0,12,0">
                     <StackPanel>
                         <TextBlock Text="PERFORMANCE STATUS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
                         <TextBlock Text="Performance and control capabilities" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5" />
-                        <TextBlock Text="Display and Windows power-plan changes use documented OS APIs. CLV0001 fan control is a separate opt-in, volatile path; all other OEM hardware controls remain blocked." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,16" />
+                        <TextBlock Text="Display and Windows power-plan changes use documented OS APIs. CPU Power Limits (0x44) and Battery Charge Limit (0x15/0x16/0x1F) use independent per-section locks." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,16" />
+                        <Border Background="#101720" BorderBrush="#2A3948" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,0,0,14">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Margin="0,0,14,0">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SystemControls.IsOemPowerModeAvailable}" Value="False">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="OEM POWER MODE · CLV0001 (0x36 / 0x37)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                    <TextBlock Text="{Binding SystemControls.OemPowerModeStatus}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,8" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <ComboBox ItemsSource="{Binding SystemControls.OemPowerModes}" DisplayMemberPath="Name"
+                                                  SelectedItem="{Binding SystemControls.SelectedOemPowerMode, Mode=TwoWay}"
+                                                  Style="{StaticResource DarkComboBox}" Width="210" Margin="0,0,8,0" />
+                                        <Button Content="Apply Power Mode" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding SystemControls.ApplyOemPowerModeCommand}"
+                                                IsEnabled="{Binding SystemControls.CanApplyOemPowerMode}" Padding="11,7" Margin="0,0,8,0" />
+                                        <Button Content="Refresh" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding SystemControls.RefreshOemPowerModeCommand}" Padding="10,7" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SystemControls.IsOemPowerModeAvailable}" Value="False">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <TextBlock Text="ACTIVE WINDOWS POWER PLAN" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                    <TextBlock Text="{Binding ReadOnlyStatus.ActivePowerPlan}" FontSize="14" FontWeight="SemiBold" Margin="0,4,0,2" />
+                                    <TextBlock Text="{Binding SystemControls.CpuPowerDiagnosticSummary, StringFormat=CPU Limits: {0}}" FontSize="10" Foreground="{StaticResource MutedBrush}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <ToggleButton Content="{Binding CpuPowerUnlockToggleLabel}"
+                                                  Style="{StaticResource FanControlUnlockToggle}"
+                                                  IsChecked="{Binding CpuPowerUnlocked, Mode=TwoWay}"
+                                                  IsEnabled="{Binding FanControl.IsAvailable}" Margin="0,0,0,8" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Content="60 Hz" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding SystemControls.SwitchRefreshRateCommand}" CommandParameter="60"
+                                                Padding="10,5" Margin="0,0,6,0" />
+                                        <Button Content="165 Hz" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding SystemControls.SwitchRefreshRateCommand}" CommandParameter="165"
+                                                Padding="10,5" Margin="0,0,6,0" />
+                                        <Button Content="{Binding SystemControls.AlternateRefreshRateLabel}" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding SystemControls.ToggleRefreshRateCommand}"
+                                                IsEnabled="{Binding SystemControls.CanToggleRefreshRate}" Padding="10,5" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding SystemControls.QuickRefreshStatus}" FontSize="9" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <Border Background="#101720" BorderBrush="#2A3948" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,0,0,14">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="CPU POWER LIMITS · PL1 / PL2 / PL4 (cmd=4, 0x44)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding SystemControls.CpuPowerStatus}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,8" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                        <ToggleButton Content="{Binding CpuPowerUnlockToggleLabel}"
+                                                      Style="{StaticResource FanControlUnlockToggle}"
+                                                      IsChecked="{Binding CpuPowerUnlocked, Mode=TwoWay}"
+                                                      IsEnabled="{Binding FanControl.IsAvailable}"
+                                                      Padding="9,4" FontSize="9" Margin="0,0,8,0" />
+                                        <Button Content="Study Cool" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding SystemControls.ApplyCpuPowerPresetCommand}" CommandParameter="StudyCool"
+                                                Padding="9,5" Margin="0,0,6,0" />
+                                        <Button Content="Balanced" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding SystemControls.ApplyCpuPowerPresetCommand}" CommandParameter="Balanced"
+                                                Padding="9,5" Margin="0,0,6,0" />
+                                        <Button Content="Max Performance" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding SystemControls.ApplyCpuPowerPresetCommand}" CommandParameter="MaxPerformance"
+                                                Padding="9,5" />
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,4,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="125" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="52" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Text="PL1 (Sustained)" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,0,6" />
+                                    <Slider Grid.Row="0" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="15" Maximum="65" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SystemControls.CpuPl1Watts, Mode=TwoWay}" />
+                                    <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding SystemControls.CpuPl1Watts, StringFormat={}{0} W}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,6" />
+                                    <TextBlock Grid.Row="1" Text="PL2 (Short Burst)" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,0,6" />
+                                    <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="15" Maximum="115" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SystemControls.CpuPl2Watts, Mode=TwoWay}" />
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding SystemControls.CpuPl2Watts, StringFormat={}{0} W}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,6" />
+                                    <TextBlock Grid.Row="2" Text="PL4 (Peak)" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                    <Slider Grid.Row="2" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="15" Maximum="135" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SystemControls.CpuPl4Watts, Mode=TwoWay}" />
+                                    <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding SystemControls.CpuPl4Watts, StringFormat={}{0} W}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock Text="{Binding SystemControls.CpuPowerValidationMessage}" FontSize="9" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button Content="Apply Power Limits" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.ApplyCpuPowerLimitsCommand}"
+                                            IsEnabled="{Binding SystemControls.CanApplyCpuPowerLimits}" Padding="12,7" Margin="0,0,8,0" />
+                                    <Button Content="Reset EC Default" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.ResetCpuPowerLimitsCommand}"
+                                            IsEnabled="{Binding SystemControls.CanResetCpuPowerLimits}" Padding="12,7" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#101720" BorderBrush="#2A3948" BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,0,0,14">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="CPU TUNING · TURBO / EPP / MAX STATE (powrprof.dll)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding SystemControls.CpuTuningStatus}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="Apply CPU Tuning" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding SystemControls.ApplyCpuTuningCommand}"
+                                                IsEnabled="{Binding SystemControls.CanApplyCpuTuning}" Padding="11,6" Margin="0,0,8,0" />
+                                        <Button Content="Reset CPU Tuning Default" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding SystemControls.ResetCpuTuningDefaultCommand}"
+                                                Padding="11,6" />
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,4,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="145" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="64" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Text="Turbo Boost Mode" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,0,8" />
+                                    <ComboBox Grid.Row="0" Grid.Column="1" ItemsSource="{Binding SystemControls.CpuTurboBoostOptions}"
+                                              SelectedItem="{Binding SystemControls.SelectedCpuTurboBoostOption, Mode=TwoWay}"
+                                              DisplayMemberPath="Label" Style="{StaticResource DarkComboBox}" HorizontalAlignment="Left" Width="230" Margin="0,0,0,8" />
+                                    <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding SystemControls.CpuTurboBoostLabel}" FontSize="9" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,8" TextWrapping="Wrap" TextAlignment="Right" />
+                                    <TextBlock Grid.Row="1" Text="EPP (0=Perf, 100=Eco)" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,0,6" />
+                                    <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" Value="{Binding SystemControls.CpuEpp, Mode=TwoWay}" />
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding SystemControls.CpuEpp}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,6" />
+                                    <TextBlock Grid.Row="2" Text="Max Processor State" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                    <Slider Grid.Row="2" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="50" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SystemControls.CpuMaxProcessorStatePercent, Mode=TwoWay}" />
+                                    <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding SystemControls.CpuMaxProcessorStatePercent, StringFormat={}{0}%}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
                         <UniformGrid Columns="2" Margin="0,0,0,8">
                             <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="12" Padding="14" Margin="0,0,12,12">
                                 <StackPanel>
@@ -1274,42 +1889,14 @@
                                            Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,5,0,0" />
                             </StackPanel>
                         </Border>
-                        <TextBlock Text="OPT-IN FAN CONTROL · OTHER OEM HARDWARE CONTROLS BLOCKED" FontSize="10"
-                                   FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,8" />
-                        <ItemsControl ItemsSource="{Binding OemHardwareControls}" ItemTemplate="{StaticResource CapabilityStatusCard}">
-                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                        </ItemsControl>
-                        <TextBlock Text="READ-ONLY TELEMETRY AND CAPABILITIES" FontSize="10"
-                                   FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,14,0,8" />
-                        <UniformGrid Columns="2" Margin="0,0,0,8">
-                            <Border Style="{StaticResource MetricCard}">
-                                <StackPanel>
-                                    <TextBlock Text="ACTIVE POWER PLAN" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
-                                    <TextBlock Text="{Binding ReadOnlyStatus.ActivePowerPlan}" FontSize="18" FontWeight="SemiBold" Margin="0,12,0,8" TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding ReadOnlyStatus.ActivePowerPlanDetail}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource MetricCard}">
-                                <StackPanel>
-                                    <TextBlock Text="PRIMARY DISPLAY" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
-                                    <TextBlock Text="{Binding ReadOnlyStatus.PrimaryDisplayResolution}" FontSize="18" FontWeight="SemiBold" Margin="0,12,0,2" />
-                                    <TextBlock Text="{Binding ReadOnlyStatus.PrimaryDisplayRefreshRate}" FontSize="15" Margin="0,0,0,6" />
-                                    <TextBlock Text="{Binding ReadOnlyStatus.PrimaryDisplayDetail}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Border>
-                        </UniformGrid>
-
-                        <ItemsControl ItemsSource="{Binding PerformanceCapabilities}" ItemTemplate="{StaticResource CapabilityStatusCard}">
-                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                        </ItemsControl>
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource BatteryPageVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="18" Padding="22" Margin="0,0,16,0">
                     <StackPanel>
                         <TextBlock Text="BATTERY" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
-                        <TextBlock Text="Read-only status" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5" />
-                        <TextBlock Text="{Binding BatteryTelemetry.StatusMessage}" FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,16" />
+                        <TextBlock Text="Battery Overview &amp; Charge Control" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5" />
+                        <TextBlock Text="Live battery health telemetry and FlexiCharger charge limits (40–100%)." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,16" />
                         <UniformGrid Columns="2">
                             <Border Style="{StaticResource MetricCard}">
                                 <StackPanel><TextBlock Text="CHARGE" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" /><TextBlock Text="{Binding BatteryTelemetry.ChargePercent}" FontSize="24" FontWeight="SemiBold" Margin="0,12,0,0" /></StackPanel>
@@ -1342,26 +1929,341 @@
                                 <StackPanel><TextBlock Text="ESTIMATED WEAR" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" /><TextBlock Text="{Binding BatteryTelemetry.WearPercentage}" FontSize="18" FontWeight="SemiBold" Margin="0,12,0,0" /></StackPanel>
                             </Border>
                         </UniformGrid>
-                        <Border Background="#27351F" CornerRadius="12" Padding="14" Margin="0,0,16,12">
+                        <Border Background="#101720" BorderBrush="#2A3948" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,16,12">
                             <StackPanel>
-                                <TextBlock Text="BATTERY CHARGE LIMIT" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
-                                <TextBlock Text="Disabled · Safe Mode · read-only (no threshold writes)" FontSize="12" Margin="0,6,0,0" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="BATTERY CHARGE CONTROL · CLV0001 (0x15 / 0x16 / 0x1F)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding SystemControls.BatteryModeReadout, StringFormat=Current Mode: {0}}" FontSize="14" FontWeight="SemiBold" Margin="0,5,0,2" />
+                                        <TextBlock Text="{Binding SystemControls.BatterySupportedModesSummary, StringFormat=Supported: {0}}" FontSize="9" Foreground="{StaticResource MutedBrush}" />
+                                    </StackPanel>
+                                    <ToggleButton Grid.Column="1" Content="{Binding BatteryUnlockToggleLabel}"
+                                                  Style="{StaticResource FanControlUnlockToggle}"
+                                                  IsChecked="{Binding BatteryControlUnlocked, Mode=TwoWay}"
+                                                  IsEnabled="{Binding FanControl.IsAvailable}"
+                                                  VerticalAlignment="Center" Margin="10,0,10,0" />
+                                    <Button Grid.Column="2" Content="Refresh" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.RefreshBatteryModeCommand}"
+                                            VerticalAlignment="Center" Padding="11,7" />
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                    <Button Content="Full 100%" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.SelectFullModeCommand}" Padding="12,7" Margin="0,0,8,0" />
+                                    <Button Content="80% Desk Cap" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.SelectDeskCapCommand}" Padding="12,7" Margin="0,0,8,0" />
+                                    <Button Content="Custom FlexiCharger" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.SelectCustomFlexiCommand}" Padding="12,7" />
+                                </StackPanel>
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="52" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Grid.Row="0" Text="Start Charging At" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,0,6" />
+                                    <Slider Grid.Row="0" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="40" Maximum="95" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SystemControls.StartThresholdPercent, Mode=TwoWay}" />
+                                    <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding SystemControls.StartThresholdPercent, StringFormat={}{0}%}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,6" />
+                                    <TextBlock Grid.Row="1" Text="Stop Charging At" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                    <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="45" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SystemControls.StopThresholdPercent, Mode=TwoWay}" />
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding SystemControls.StopThresholdPercent, StringFormat={}{0}%}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock Text="{Binding SystemControls.ThresholdValidationMessage}" FontSize="9" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                    <Button Content="Apply Charge Limit" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.ApplyBatteryLimitCommand}"
+                                            IsEnabled="{Binding SystemControls.CanApplyBatteryLimit}" Padding="14,7" Margin="0,0,8,0" />
+                                    <Button Content="Reset Default (Full 100%)" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.ResetBatteryDefaultCommand}"
+                                            IsEnabled="{Binding SystemControls.CanWriteBattery}" Padding="12,7" Margin="0,0,12,0" />
+                                    <TextBlock Text="{Binding SystemControls.BatteryControlStatus}" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <TextBlock Text="Charge limits persist across app exit (not auto-reverted)." FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" />
                             </StackPanel>
                         </Border>
-                        <ItemsControl ItemsSource="{Binding BatteryCapabilities}" ItemTemplate="{StaticResource CapabilityStatusCard}">
-                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                        </ItemsControl>
                     </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource KeyboardPageVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="18" Padding="22" Margin="0,0,16,0">
                     <StackPanel>
-                        <TextBlock Text="KEYBOARD" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
-                        <TextBlock Text="Read-only status" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5" />
-                        <TextBlock Text="Keyboard device and lighting status are not exposed by a verified provider. No OEM DLLs are loaded and no lighting writes are available." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,16" />
-                        <ItemsControl ItemsSource="{Binding KeyboardCapabilities}" ItemTemplate="{StaticResource CapabilityStatusCard}">
-                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                        </ItemsControl>
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="KEYBOARD" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                <TextBlock Text="Backlight, 20-shade palette &amp; effects" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5" />
+                                <TextBlock Text="{Binding SystemControls.KeyboardStatus}" FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Reset Default" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding SystemControls.ResetKeyboardDefaultCommand}"
+                                    VerticalAlignment="Center" Padding="12,7" Margin="10,0,8,0" />
+                            <ToggleButton Grid.Column="2" Content="{Binding KeyboardUnlockToggleLabel}"
+                                          Style="{StaticResource FanControlUnlockToggle}"
+                                          IsChecked="{Binding KeyboardControlUnlocked, Mode=TwoWay}"
+                                          IsEnabled="{Binding FanControl.IsAvailable}"
+                                          VerticalAlignment="Center" />
+                        </Grid>
+                        <Border Background="#101720" BorderBrush="#2A3948" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="BRIGHTNESS · CLV0001 (0x67 / 0xF4)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,10" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Off (0%)" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.SetKeyboardBrightnessCommand}" CommandParameter="Off"
+                                            IsEnabled="{Binding SystemControls.CanWriteKeyboard}" Padding="13,7" Margin="0,0,8,0" />
+                                    <Button Content="25%" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.SetKeyboardBrightnessCommand}" CommandParameter="Percent25"
+                                            IsEnabled="{Binding SystemControls.CanWriteKeyboard}" Padding="13,7" Margin="0,0,8,0" />
+                                    <Button Content="50%" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.SetKeyboardBrightnessCommand}" CommandParameter="Percent50"
+                                            IsEnabled="{Binding SystemControls.CanWriteKeyboard}" Padding="13,7" Margin="0,0,8,0" />
+                                    <Button Content="75%" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.SetKeyboardBrightnessCommand}" CommandParameter="Percent75"
+                                            IsEnabled="{Binding SystemControls.CanWriteKeyboard}" Padding="13,7" Margin="0,0,8,0" />
+                                    <Button Content="100%" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding SystemControls.SetKeyboardBrightnessCommand}" CommandParameter="Percent100"
+                                            IsEnabled="{Binding SystemControls.CanWriteKeyboard}" Padding="13,7" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#101720" BorderBrush="#2A3948" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,14">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,10">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Width="20" Height="20" CornerRadius="5" BorderBrush="#3A4A5B" BorderThickness="1"
+                                                Background="{Binding SystemControls.KeyboardHexPreview}" Margin="0,0,8,0" />
+                                        <TextBlock Text="{Binding SystemControls.KeyboardSelectedReadout}" FontSize="11" FontFamily="Consolas" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Text="20-SHADE COLOR PALETTE · CLV0001 (0x67 / 0xF0–0xF6)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <ItemsControl ItemsSource="{Binding SystemControls.KeyboardColorSwatches}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><UniformGrid Columns="5" Rows="4" /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Command="{Binding DataContext.SystemControls.SelectKeyboardSwatchCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                    CommandParameter="{Binding}" Margin="0,0,8,8" Cursor="Hand"
+                                                    Background="Transparent" BorderThickness="0" Padding="0">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="SwatchTile" Background="#17212C" BorderBrush="#2A3948"
+                                                                BorderThickness="1" CornerRadius="8" Padding="9,8">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <Border Width="18" Height="18" CornerRadius="5" Background="{Binding Hex}"
+                                                                        BorderBrush="#334155" BorderThickness="1" Margin="0,0,8,0" />
+                                                                <StackPanel VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding Name}" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                                                                    <TextBlock Text="{Binding Hex}" FontSize="8" FontFamily="Consolas" Foreground="{StaticResource MutedBrush}" />
+                                                                </StackPanel>
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                <Setter TargetName="SwatchTile" Property="Background" Value="#243320" />
+                                                                <Setter TargetName="SwatchTile" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                                                <Setter TargetName="SwatchTile" Property="BorderThickness" Value="1.5" />
+                                                            </DataTrigger>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="SwatchTile" Property="BorderBrush" Value="#5C7085" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <CheckBox Content="Apply to all zones (0xF0 + 0xF6)" IsChecked="{Binding SystemControls.KeyboardAllZones, Mode=TwoWay}"
+                                          Foreground="{StaticResource TextBrush}" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#101720" BorderBrush="#2A3948" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,14">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,10">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="SPEED:" FontSize="9" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <ItemsControl ItemsSource="{Binding SystemControls.KeyboardEffectSpeeds}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Content="{Binding Label}" Style="{StaticResource DiagnosticActionButton}"
+                                                            Command="{Binding DataContext.SystemControls.SetKeyboardEffectSpeedCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                            CommandParameter="{Binding}" Padding="9,4" Margin="0,0,5,0" FontSize="10" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                    <TextBlock Text="SOFTWARE LIGHTING ENGINE · CLV0001 (0x67 / ~11 FPS)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                                </DockPanel>
+                                <ItemsControl ItemsSource="{Binding SystemControls.KeyboardEffectModes}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Content="{Binding Label}" Style="{StaticResource DiagnosticActionButton}"
+                                                    Command="{Binding DataContext.SystemControls.SetKeyboardEffectModeCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                    CommandParameter="{Binding}"
+                                                    IsEnabled="{Binding DataContext.SystemControls.CanWriteKeyboard, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                    Padding="14,7" Margin="0,0,8,6" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="Single-zone software engine pauses on lock/sleep and stops automatically when Keyboard Control is locked. Select any swatch in Breathing to update color live."
+                                           FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#101720" BorderBrush="#2A3948" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,14">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="SLEEP TIMER · CLV0001 (0x79 / 0x18)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,8" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <ComboBox ItemsSource="{Binding SystemControls.KeyboardSleepTimerOptions}" DisplayMemberPath="Label"
+                                                  SelectedItem="{Binding SystemControls.SelectedKeyboardSleepTimer, Mode=TwoWay}"
+                                                  Style="{StaticResource DarkComboBox}" Width="140" Margin="0,0,8,0" />
+                                        <Button Content="Apply Timer" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding SystemControls.ApplyKeyboardSleepTimerCommand}"
+                                                IsEnabled="{Binding SystemControls.CanWriteKeyboard}" Padding="12,7" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="BOOT EFFECT · CLV0001 (0x79 / 0x1E)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,8" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <CheckBox Content="Enable boot lighting effect" IsChecked="{Binding SystemControls.KeyboardBootEffectEnabled, Mode=TwoWay}"
+                                                  Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                        <Button Content="Apply Boot Effect" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding SystemControls.ToggleKeyboardBootEffectCommand}"
+                                                IsEnabled="{Binding SystemControls.CanWriteKeyboard}" Padding="12,7" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource OptimizerPageVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="18" Padding="22" Margin="0,0,16,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="SYSTEM OPTIMIZER" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                <TextBlock Text="Safe RAM Cleaner &amp; Reversible Gaming Boost" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,4" />
+                                <TextBlock Text="{Binding Optimizer.StatusMessage}" FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Refresh" Style="{StaticResource DiagnosticActionButton}"
+                                    Command="{Binding Optimizer.RefreshCommand}" Padding="12,7" VerticalAlignment="Center" Margin="10,0,8,0" />
+                            <ToggleButton Grid.Column="2" Content="{Binding OptimizerUnlockToggleLabel}"
+                                          Style="{StaticResource FanControlUnlockToggle}"
+                                          IsChecked="{Binding OptimizerUnlocked, Mode=TwoWay}" VerticalAlignment="Center" />
+                        </Grid>
+                        <UniformGrid Columns="4" Margin="0,0,0,14">
+                            <Border Style="{StaticResource MetricCard}">
+                                <StackPanel>
+                                    <TextBlock Text="RAM USED" FontSize="9" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Text="{Binding Optimizer.RamSummary.UsedLabel}" FontSize="18" FontWeight="SemiBold" Margin="0,8,0,6" />
+                                    <ProgressBar Style="{StaticResource MetricProgress}" Maximum="100" Value="{Binding Optimizer.RamSummary.UsedPercent, Mode=OneWay}" Height="5" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource MetricCard}">
+                                <StackPanel>
+                                    <TextBlock Text="RAM FREE" FontSize="9" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Text="{Binding Optimizer.RamSummary.FreeLabel}" FontSize="18" FontWeight="SemiBold" Margin="0,8,0,6" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource MetricCard}">
+                                <StackPanel>
+                                    <TextBlock Text="STANDBY (EST.)" FontSize="9" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Text="{Binding Optimizer.RamSummary.StandbyLabel}" FontSize="18" FontWeight="SemiBold" Margin="0,8,0,6" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource MetricCard}">
+                                <StackPanel>
+                                    <TextBlock Text="BACKGROUND APPS" FontSize="9" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Text="{Binding Optimizer.RamSummary.BackgroundAppCount}" FontSize="22" FontWeight="SemiBold" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+                        <Border Background="#101720" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="12" Padding="16" Margin="0,0,0,14">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Clean RAM Now" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding Optimizer.CleanRamCommand}"
+                                            IsEnabled="{Binding OptimizerUnlocked}" Padding="16,9" VerticalAlignment="Center" />
+                                    <StackPanel>
+                                        <TextBlock Text="1-CLICK SAFE RAM CLEANER (EmptyWorkingSet)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="Strictly skips csrss, lsass, wininit, dwm, explorer, svchost, services, smss, System, G6ControlCenter, and driver processes." FontSize="9.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <Border Visibility="{Binding Optimizer.RamCleanBannerVisibility}" Background="#0E2520" BorderBrush="#10B981" BorderThickness="1" CornerRadius="8" Padding="11,8" Margin="0,10,0,0">
+                                    <TextBlock Text="{Binding Optimizer.LastRamCleanMessage}" FontSize="11.5" FontWeight="SemiBold" Foreground="#34D399" />
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="#101720" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="12" Padding="16">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,10">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="Enable Gaming Boost" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding Optimizer.EnableGamingBoostCommand}"
+                                                IsEnabled="{Binding OptimizerUnlocked}" Padding="13,7" Margin="0,0,8,0" />
+                                        <Button Content="Restore Normal Mode" Style="{StaticResource DiagnosticActionButton}"
+                                                Command="{Binding Optimizer.RestoreNormalModeCommand}"
+                                                IsEnabled="{Binding Optimizer.CanRestoreNormal}" Padding="13,7" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="REVERSIBLE GAMING BOOST MODE" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="Lowers priority (BelowNormal) of checked non-essential apps &amp; switches Windows Power Plan to High/Ultimate Performance." FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <DockPanel Margin="0,0,0,12">
+                                    <Button DockPanel.Dock="Right" Content="+ Add App (.exe)" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding Optimizer.AddBoostAppCommand}" Padding="12,6" Margin="8,0,0,0" FontSize="10" />
+                                    <TextBox Text="{Binding Optimizer.NewBoostAppName, UpdateSourceTrigger=PropertyChanged}"
+                                             Background="#0B0F14" Foreground="{StaticResource TextBrush}"
+                                             BorderBrush="#1F2937" BorderThickness="1" Padding="9,6" FontSize="11"
+                                             CaretBrush="{StaticResource AccentBrush}"
+                                             AutomationProperties.Name="Custom Gaming Boost process name" />
+                                </DockPanel>
+                                <ItemsControl ItemsSource="{Binding Optimizer.BoostableApps}">
+                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#121821" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,8,8">
+                                                <DockPanel>
+                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Ellipse Width="7" Height="7" Fill="{Binding StatusDotBrush}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding StatusLabel}" FontSize="9" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                                                    </StackPanel>
+                                                    <CheckBox Content="{Binding ProcessName}" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                              Foreground="{StaticResource TextBrush}" FontSize="10.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </Border>
 
@@ -1405,6 +2307,45 @@
                                 </UniformGrid>
                                 <TextBlock Text="PRESETS FILE" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,8,0,0" />
                                 <TextBlock Text="{Binding FanControl.PresetsPath}" FontSize="9" FontFamily="Consolas" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                <UniformGrid Columns="3" Margin="0,9,0,0">
+                                    <StackPanel Margin="0,0,10,0">
+                                        <TextBlock Text="BATTERY MODE (0x15)" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding SystemControls.BatteryModeReadout}" FontSize="10" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,10,0">
+                                        <TextBlock Text="OEM POWER MODE (0x36)" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding SystemControls.CurrentOemPowerModeLabel}" FontSize="10" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="DISPLAY REFRESH RATES" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding SystemControls.SupportedRefreshRatesSummary}" FontSize="10" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </UniformGrid>
+                                <UniformGrid Columns="2" Margin="0,9,0,0">
+                                    <StackPanel Margin="0,0,10,0">
+                                        <TextBlock Text="KEYBOARD LIGHTING (0x67 / 0x79)" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding SystemControls.KeyboardDiagnosticSummary}" FontSize="10" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="CPU POWER LIMITS (0x44)" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding SystemControls.CpuPowerDiagnosticSummary}" FontSize="10" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </UniformGrid>
+                                <UniformGrid Columns="2" Margin="0,8,0,0">
+                                    <StackPanel Margin="0,0,10,0">
+                                        <TextBlock Text="GPU TUNING (NVML)" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding GpuTuning.DiagnosticSummary}" FontSize="10" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="CPU TUNING (powrprof)" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding SystemControls.CpuTuningDiagnosticSummary}" FontSize="10" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </UniformGrid>
+                                <TextBlock Text="SYSTEM OPTIMIZER" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,8,0,0" />
+                                <TextBlock Text="{Binding Optimizer.DiagnosticSummary}" FontSize="10" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                <TextBlock Text="SMART AUTO (ADAPTIVE)" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,8,0,0" />
+                                <TextBlock Text="{Binding SmartAutoStatus}" FontSize="10" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding SmartAutoConfigPath}" FontSize="9" FontFamily="Consolas" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0" />
                                 <TextBlock Text="RECENT CONTROL-AUDIT.LOG ENTRIES" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,10,0,0" />
                                 <TextBlock Text="{Binding FanControl.AuditEntries}" FontSize="9" FontFamily="Consolas" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,5,0,0" />
                             </StackPanel>

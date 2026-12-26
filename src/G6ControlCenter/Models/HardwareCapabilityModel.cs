@@ -5,7 +5,7 @@ namespace G6ControlCenter.Models;
 /// </summary>
 public static class AppVersionInfo
 {
-    public const string Version = "1.0.1";
+    public const string Version = "3.0.0";
     public const string Milestone = "G6 Control Center";
     public const string DisplayVersion = $"v{Version}";
     public const string BuildLabel = $"v{Version} · {Milestone}";
@@ -43,7 +43,7 @@ public sealed record HardwareCapability(
     public bool IsWriteEnabled =>
         (Access == CapabilityAccess.OsNativeReversible && Status == CapabilityStatus.Available) ||
         (Access == CapabilityAccess.OptInHardwareControl && Status == CapabilityStatus.Available && IsArmed);
-    public string StatusLabel => Id == "control.fan-curves"
+    public string StatusLabel => Id is "control.fan-curves" or "control.battery-threshold" or "control.thermal-profile" or "control.cpu-power-limits" or "control.keyboard-lighting"
         ? Status switch
         {
             CapabilityStatus.Available when IsArmed => "Opt-In · Armed",
@@ -96,7 +96,10 @@ public sealed record HardwareCapabilitySnapshot(
         bool isFanRpmAvailable = false,
         bool isBatteryTelemetryAvailable = false,
         bool isFanControlAvailable = false,
-        bool isFanControlUnlocked = false)
+        bool isFanControlUnlocked = false,
+        bool isCpuPowerUnlocked = false,
+        bool isBatteryControlUnlocked = false,
+        bool isKeyboardControlUnlocked = false)
     {
         var capabilities = new HardwareCapability[]
         {
@@ -204,18 +207,28 @@ public sealed record HardwareCapabilitySnapshot(
                 IsArmed: isFanControlUnlocked),
             new(
                 Id: "control.thermal-profile",
-                Name: "Thermal Profile",
-                Access: CapabilityAccess.Disabled,
-                Status: CapabilityStatus.Blocked,
-                Source: "Unvalidated OEM protocol",
-                Detail: "Blocked · Safe Mode (hardware writes disabled)."),
+                Name: "Thermal / OEM Power Mode",
+                Access: CapabilityAccess.OptInHardwareControl,
+                Status: isFanControlAvailable ? CapabilityStatus.Available : CapabilityStatus.Unavailable,
+                Source: "CLV0001 cmd=4 · sub 0x36 / 0x37",
+                Detail: !isFanControlAvailable
+                    ? "Unavailable; CLV0001 write-capable handle is not available."
+                    : isCpuPowerUnlocked
+                        ? "Opt-In · Armed; OEM power mode writes are audited."
+                        : "Opt-In · Locked; unlock CPU Power to switch OEM power modes.",
+                IsArmed: isCpuPowerUnlocked),
             new(
                 Id: "control.cpu-power-limits",
                 Name: "CPU power limits",
-                Access: CapabilityAccess.Disabled,
-                Status: CapabilityStatus.Blocked,
-                Source: "Unvalidated OEM protocol",
-                Detail: "Blocked · Safe Mode (hardware writes disabled); no MSR, EC, or firmware power-limit writes are performed."),
+                Access: CapabilityAccess.OptInHardwareControl,
+                Status: isFanControlAvailable ? CapabilityStatus.Available : CapabilityStatus.Unavailable,
+                Source: "CLV0001 cmd=4 · sub 0x44",
+                Detail: !isFanControlAvailable
+                    ? "Unavailable; CLV0001 write-capable handle is not available."
+                    : isCpuPowerUnlocked
+                        ? "Opt-In · Armed; PL1/PL2/PL4 wattage limits are bounded (i7-13620H envelope) and audited."
+                        : "Opt-In · Locked; unlock CPU Power to tune PL1/PL2/PL4 wattage limits.",
+                IsArmed: isCpuPowerUnlocked),
             new(
                 Id: "control.gpu-mode",
                 Name: "GPU Mode",
@@ -226,10 +239,15 @@ public sealed record HardwareCapabilitySnapshot(
             new(
                 Id: "control.battery-threshold",
                 Name: "Battery Charge Limit",
-                Access: CapabilityAccess.Disabled,
-                Status: CapabilityStatus.Blocked,
-                Source: "Unvalidated OEM protocol",
-                Detail: "Blocked · Safe Mode (hardware writes disabled); FlexiCharger firmware protocol is not verified."),
+                Access: CapabilityAccess.OptInHardwareControl,
+                Status: isFanControlAvailable ? CapabilityStatus.Available : CapabilityStatus.Unavailable,
+                Source: "CLV0001 cmd=4 · sub 0x15 / 0x16 / 0x1F",
+                Detail: !isFanControlAvailable
+                    ? "Unavailable; CLV0001 write-capable handle is not available."
+                    : isBatteryControlUnlocked
+                        ? "Opt-In · Armed; FlexiCharger thresholds (40–100%, min 5% gap) are audited and persist across exit."
+                        : "Opt-In · Locked; unlock Battery Control to adjust charge limits.",
+                IsArmed: isBatteryControlUnlocked),
             new(
                 Id: "battery.telemetry",
                 Name: "Battery telemetry",
@@ -249,10 +267,15 @@ public sealed record HardwareCapabilitySnapshot(
             new(
                 Id: "control.keyboard-lighting",
                 Name: "Keyboard RGB",
-                Access: CapabilityAccess.Disabled,
-                Status: CapabilityStatus.Blocked,
-                Source: "Unverified OEM protocol",
-                Detail: "Blocked · Safe Mode (hardware writes disabled); OEM DLL loading is disabled."),
+                Access: CapabilityAccess.OptInHardwareControl,
+                Status: isFanControlAvailable ? CapabilityStatus.Available : CapabilityStatus.Unavailable,
+                Source: "CLV0001 cmd=0x67 / cmd=0x79",
+                Detail: !isFanControlAvailable
+                    ? "Unavailable; CLV0001 write-capable handle is not available."
+                    : isKeyboardControlUnlocked
+                        ? "Opt-In · Armed; brightness, RGB color, effects, sleep timer, and boot effect writes are audited."
+                        : "Opt-In · Locked; unlock Keyboard Control to adjust keyboard lighting.",
+                IsArmed: isKeyboardControlUnlocked),
             new(
                 Id: "control.oem-io",
                 Name: "Keyboard & Non-Fan CLV0001 / EC Writes",

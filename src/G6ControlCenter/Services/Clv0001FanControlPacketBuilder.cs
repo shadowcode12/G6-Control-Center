@@ -107,14 +107,15 @@ public static class Clv0001FanControlPacketBuilder
         var payload = input.Slice(PayloadOffset, PayloadLength);
         if (commandId == SetFanCommandId)
         {
-            if (payload[1] != 0 || payload[2] != 0 ||
-                payload[4..].IndexOfAnyExcept((byte)0) >= 0)
+            if (payload[4..].IndexOfAnyExcept((byte)0) >= 0)
                 return false;
 
             return payload[3] switch
             {
-                0x01 => payload[0] is 0 or 1 or 6,
-                0x0E => true,
+                0x01 => payload[1] == 0 && payload[2] == 0 && payload[0] is 0 or 1 or 6,
+                0x0E => payload[1] == 0 && payload[2] == 0,
+                0x18 => (payload[0] == 0 && payload[1] == 0 && payload[2] == 0) || payload[0] == 0xFF,
+                0x1E => payload[0] is 0 or 1 && payload[1] == 0 && payload[2] == 0,
                 _ => false
             };
         }

@@ -23,20 +23,166 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly Clv0001ReadOnlyTelemetryProvider _clv0001Telemetry = new();
     private readonly IControlAuditLog _controlAuditLog;
     private readonly IUserPreferencesService _preferencesService;
+    private readonly ISmartAutoConfigService _smartAutoConfigService = new JsonSmartAutoConfigService();
+    private readonly SmartAutoConfig _smartAutoConfig;
+    private readonly AdaptivePerformanceEngine _adaptiveEngine;
+    private readonly IForegroundAppMonitor _foregroundMonitor = new Win32ForegroundAppMonitor();
+    private bool _smartAutoEnabled;
+    private AdaptiveTier _smartAutoActiveTier = AdaptiveTier.Study;
+    private string _smartAutoStatus = "Off · Click to enable adaptive switching.";
+    private string _smartAutoTriggerText = "Idle · Click card to enable";
+    private MasterProfileKind? _activeMasterProfile;
+    private string _newGameProcess = string.Empty;
+    private string _newEditingProcess = string.Empty;
     private readonly WorkspaceNavigationState _workspaceNavigation = new();
     private readonly RelayCommand _navigateWorkspaceCommand;
     private readonly RelayCommand _copyDiagnosticSummaryCommand;
     private readonly RelayCommand _openLogsFolderCommand;
+    private readonly RelayCommand _applyMasterProfileCommand;
+    private string _masterProfileStatus = "Choose a profile to coordinate display refresh, fan preset, and CPU power limits.";
+    private double _cpuTemperaturePercent;
+    private double _gpuTemperaturePercent;
     public ReadOnlyStatusViewModel ReadOnlyStatus { get; } = new();
     public BatteryTelemetryViewModel BatteryTelemetry { get; } = new();
     public DiagnosticsWorkspaceViewModel Diagnostics { get; } = new();
     public OsControlViewModel OsControls { get; }
     public Clv0001FanControlViewModel FanControl { get; }
+    public SystemControlsViewModel SystemControls { get; }
+    public GpuTuningViewModel GpuTuning { get; }
+    public OptimizerViewModel Optimizer { get; }
+    private readonly FanRpmDebouncer _cpuFanDebouncer = new();
+    private readonly FanRpmDebouncer _gpuFanDebouncer = new();
+    private string _cpuPowerDetail = "Admin / Driver required";
+    private bool _cpuPowerUnlocked;
+    private bool _batteryControlUnlocked;
+    private bool _keyboardControlUnlocked;
+    private bool _gpuTuningUnlocked;
+    private bool _optimizerUnlocked;
+    private bool _isApplyingSmartAuto;
+
+    public bool FanControlUnlocked
+    {
+        get => FanControl.IsUnlocked;
+        set
+        {
+            if (FanControl.IsUnlocked == value)
+                return;
+            FanControl.IsUnlocked = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HardwareControlUnlocked));
+            OnPropertyChanged(nameof(SafetyModeLabel));
+        }
+    }
+
+    public bool CpuPowerUnlocked
+    {
+        get => _cpuPowerUnlocked;
+        set
+        {
+            if (!SetProperty(ref _cpuPowerUnlocked, value))
+                return;
+            OnPropertyChanged(nameof(CpuPowerUnlockToggleLabel));
+            SystemControls.NotifyLockStateChanged();
+            UpdateCapabilities();
+            OnPropertyChanged(nameof(SafetyModeLabel));
+        }
+    }
+
+    public bool BatteryControlUnlocked
+    {
+        get => _batteryControlUnlocked;
+        set
+        {
+            if (!SetProperty(ref _batteryControlUnlocked, value))
+                return;
+            OnPropertyChanged(nameof(BatteryUnlockToggleLabel));
+            SystemControls.NotifyLockStateChanged();
+            UpdateCapabilities();
+            OnPropertyChanged(nameof(SafetyModeLabel));
+        }
+    }
+
+    public bool KeyboardControlUnlocked
+    {
+        get => _keyboardControlUnlocked;
+        set
+        {
+            if (!SetProperty(ref _keyboardControlUnlocked, value))
+                return;
+            OnPropertyChanged(nameof(KeyboardUnlockToggleLabel));
+            SystemControls.NotifyLockStateChanged();
+            UpdateCapabilities();
+            OnPropertyChanged(nameof(SafetyModeLabel));
+        }
+    }
+
+    public string CpuPowerUnlockToggleLabel => CpuPowerUnlocked ? "CPU Power Armed · Lock" : "Unlock CPU Power";
+    public string BatteryUnlockToggleLabel => BatteryControlUnlocked ? "Battery Armed · Lock" : "Unlock Battery Control";
+    public string KeyboardUnlockToggleLabel => KeyboardControlUnlocked ? "Keyboard Armed · Lock" : "Unlock Keyboard Control";
+    public bool GpuTuningUnlocked
+    {
+        get => _gpuTuningUnlocked;
+        set
+        {
+            if (!SetProperty(ref _gpuTuningUnlocked, value))
+                return;
+            OnPropertyChanged(nameof(GpuUnlockToggleLabel));
+            GpuTuning.NotifyAvailabilityOrLockChanged();
+            UpdateCapabilities();
+            OnPropertyChanged(nameof(SafetyModeLabel));
+        }
+    }
+    public string GpuUnlockToggleLabel => GpuTuningUnlocked ? "GPU Armed · Lock" : "Unlock GPU Tuning";
+
+    public bool OptimizerUnlocked
+    {
+        get => _optimizerUnlocked;
+        set
+        {
+            if (!SetProperty(ref _optimizerUnlocked, value))
+                return;
+            OnPropertyChanged(nameof(OptimizerUnlockToggleLabel));
+            OnPropertyChanged(nameof(QuickArmFansAndCpu));
+            OnPropertyChanged(nameof(QuickArmLabel));
+            Optimizer.NotifyLockStateChanged();
+            UpdateCapabilities();
+            OnPropertyChanged(nameof(SafetyModeLabel));
+        }
+    }
+    public string OptimizerUnlockToggleLabel => OptimizerUnlocked ? "Optimizer Armed · Lock" : "Unlock Optimizer";
+
+    public bool QuickArmFansAndCpu
+    {
+        get => FanControl.IsUnlocked && CpuPowerUnlocked && OptimizerUnlocked;
+        set
+        {
+            FanControlUnlocked = value;
+            CpuPowerUnlocked = value;
+            OptimizerUnlocked = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(QuickArmLabel));
+        }
+    }
+    public string QuickArmLabel => QuickArmFansAndCpu ? "Fans + CPU + Optimizer Armed" : "Quick Arm (Fans + CPU + Optimizer)";
+
+    public bool HardwareControlUnlocked
+    {
+        get => FanControl.IsUnlocked || CpuPowerUnlocked || BatteryControlUnlocked || KeyboardControlUnlocked || GpuTuningUnlocked || OptimizerUnlocked;
+        set
+        {
+            FanControlUnlocked = value;
+            CpuPowerUnlocked = value;
+            BatteryControlUnlocked = value;
+            KeyboardControlUnlocked = value;
+            GpuTuningUnlocked = value;
+            OptimizerUnlocked = value;
+        }
+    }
     public SparklineSeriesViewModel CpuLoadSparkline { get; } = new();
     public SparklineSeriesViewModel GpuUtilizationSparkline { get; } = new();
     public SparklineSeriesViewModel GpuTemperatureSparkline { get; } = new();
-    public SparklineSeriesViewModel CpuFanRpmSparkline { get; } = new();
-    public SparklineSeriesViewModel GpuFanRpmSparkline { get; } = new();
+    public SparklineSeriesViewModel CpuFanRpmSparkline { get; } = new(60, fixedMin: 0, fixedMax: 6500);
+    public SparklineSeriesViewModel GpuFanRpmSparkline { get; } = new(60, fixedMin: 0, fixedMax: 6500);
     public SparklineSeriesViewModel BatteryPowerRateSparkline { get; } = new();
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly DispatcherTimer _timer;
@@ -122,18 +268,54 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         IFanPresetService presetService)
     {
         _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
+        _smartAutoConfig = _smartAutoConfigService.Load();
+        _adaptiveEngine = new AdaptivePerformanceEngine(_smartAutoConfig);
         _minimizeToTrayOnClose = _preferencesService.Load().MinimizeToTrayOnClose;
         _controlAuditLog = new FileControlAuditLog();
         FanControl = new Clv0001FanControlViewModel(
             new Clv0001FanControlService(_clv0001Telemetry, _controlAuditLog),
             _controlAuditLog,
             presetService ?? throw new ArgumentNullException(nameof(presetService)));
+        SystemControls = new SystemControlsViewModel(
+            new Clv0001BatteryChargeControlService(_clv0001Telemetry, _controlAuditLog, () => BatteryControlUnlocked),
+            new Clv0001OemPowerModeService(_clv0001Telemetry, _controlAuditLog, () => CpuPowerUnlocked),
+            new Win32DisplayRefreshService(auditLog: _controlAuditLog),
+            () => CpuPowerUnlocked,
+            new Clv0001KeyboardLightingService(_clv0001Telemetry, _controlAuditLog, () => KeyboardControlUnlocked),
+            new Clv0001CpuPowerTuningService(_clv0001Telemetry, _controlAuditLog, () => CpuPowerUnlocked),
+            isBatteryUnlocked: () => BatteryControlUnlocked,
+            isKeyboardUnlocked: () => KeyboardControlUnlocked,
+            lightingEngine: new KeyboardLightingEngine(_clv0001Telemetry, _controlAuditLog, () => KeyboardControlUnlocked),
+            thermalTempProvider: GetMaxThermalTemperatureC,
+            cpuTuningService: new WindowsCpuTuningService(_controlAuditLog, () => CpuPowerUnlocked));
+        GpuTuning = new GpuTuningViewModel(
+            new NvmlGpuTuningService(_controlAuditLog, () => GpuTuningUnlocked, () => _isNvidiaAvailable),
+            () => GpuTuningUnlocked,
+            () => _isNvidiaAvailable);
+        GpuTuning.SubscribeToTelemetry(this, nameof(IsNvidiaAvailable));
+        Optimizer = new OptimizerViewModel(
+            new SystemOptimizerService(_controlAuditLog, () => OptimizerUnlocked, new WindowsPowerPlanControlBackend()),
+            () => OptimizerUnlocked);
         OsControls = new OsControlViewModel(auditLog: _controlAuditLog);
+        FanControl.ManualChangeOccurred += (_, _) =>
+        {
+            if (!_isApplyingSmartAuto)
+                PauseSmartAutoForManualOverride();
+        };
+        SystemControls.ManualChangeOccurred += (_, _) =>
+        {
+            if (!_isApplyingSmartAuto)
+                PauseSmartAutoForManualOverride();
+        };
         FanControl.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName is nameof(FanControl.IsAvailable) or nameof(FanControl.IsUnlocked))
             {
+                SystemControls.NotifyLockStateChanged();
+                OnPropertyChanged(nameof(FanControlUnlocked));
+                OnPropertyChanged(nameof(HardwareControlUnlocked));
                 UpdateCapabilities();
+                OnPropertyChanged(nameof(SafetyModeLabel));
                 OnPropertyChanged(nameof(DiagnosticProviderInventory));
             }
         };
@@ -157,6 +339,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             parameter => parameter is Workspace workspace && Enum.IsDefined(workspace));
         _copyDiagnosticSummaryCommand = new RelayCommand(_ => CopyDiagnosticSummary(), _ => true);
         _openLogsFolderCommand = new RelayCommand(_ => OpenLogsFolder(), _ => true);
+        _applyMasterProfileCommand = new RelayCommand(param =>
+        {
+            if (param is MasterProfileKind kind)
+                _ = ApplyMasterProfileAsync(kind, isManualOverride: true);
+            else if (param is string text && Enum.TryParse<MasterProfileKind>(text, ignoreCase: true, out var parsed))
+                _ = ApplyMasterProfileAsync(parsed, isManualOverride: true);
+        }, _ => true);
+        AddGameProcessCommand = new RelayCommand(_ => AddCustomGameProcess(), _ => true);
+        RemoveGameProcessCommand = new RelayCommand(p => { if (p is string s) RemoveCustomGameProcess(s); }, _ => true);
+        AddEditingProcessCommand = new RelayCommand(_ => AddCustomEditingProcess(), _ => true);
+        RemoveEditingProcessCommand = new RelayCommand(p => { if (p is string s) RemoveCustomEditingProcess(s); }, _ => true);
+        ToggleSmartAutoCommand = new RelayCommand(_ => SmartAutoEnabled = !SmartAutoEnabled, _ => true);
+        QuickCleanRamCommand = new RelayCommand(_ => _ = QuickCleanRamAsync(), _ => true);
         BatteryTelemetry.ChargeRateSampled += (value, displayValue) =>
             BatteryPowerRateSparkline.Record(value, displayValue);
         BatteryTelemetry.PropertyChanged += (_, args) =>
@@ -206,6 +401,115 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand NavigateWorkspaceCommand => _navigateWorkspaceCommand;
     public ICommand CopyDiagnosticSummaryCommand => _copyDiagnosticSummaryCommand;
     public ICommand OpenLogsFolderCommand => _openLogsFolderCommand;
+    public ICommand ApplyMasterProfileCommand => _applyMasterProfileCommand;
+    public ICommand AddGameProcessCommand { get; }
+    public ICommand RemoveGameProcessCommand { get; }
+    public ICommand AddEditingProcessCommand { get; }
+    public ICommand RemoveEditingProcessCommand { get; }
+    public ICommand ToggleSmartAutoCommand { get; }
+    public ICommand QuickCleanRamCommand { get; }
+    public bool SmartAutoEnabled
+    {
+        get => _smartAutoEnabled;
+        set
+        {
+            if (!SetProperty(ref _smartAutoEnabled, value))
+                return;
+            if (value)
+            {
+                _activeMasterProfile = null;
+                SmartAutoTriggerText = "Monitoring AC, load & apps…";
+                SmartAutoStatus = $"Active: {_smartAutoActiveTier} · Monitoring AC/load/apps…";
+            }
+            else
+            {
+                SmartAutoTriggerText = "Adaptive mode off";
+                SmartAutoStatus = "Off · Click to enable adaptive switching.";
+            }
+            NotifySmartAutoAndProfileState();
+        }
+    }
+    public bool IsSmartAutoActive => SmartAutoEnabled;
+    public string SmartAutoAccentState => SmartAutoEnabled ? "Active" : "Off";
+    public string SmartAutoBadgeText => SmartAutoEnabled ? "ON" : "OFF";
+    public string SmartAutoTierBadge => $"Auto → {SmartAutoActiveTier}";
+    public string SmartAutoTriggerText { get => _smartAutoTriggerText; private set => SetProperty(ref _smartAutoTriggerText, value); }
+    public string SmartAutoToggleLabel => SmartAutoEnabled ? "Smart Auto: ON" : "Smart Auto: OFF";
+    public MasterProfileKind? ActiveMasterProfile
+    {
+        get => _activeMasterProfile;
+        private set
+        {
+            if (SetProperty(ref _activeMasterProfile, value))
+                NotifySmartAutoAndProfileState();
+        }
+    }
+    public bool IsStudyActive => !SmartAutoEnabled && _activeMasterProfile == MasterProfileKind.Study;
+    public bool IsEntertainmentActive => !SmartAutoEnabled && _activeMasterProfile == MasterProfileKind.Entertainment;
+    public bool IsEditingActive => !SmartAutoEnabled && _activeMasterProfile == MasterProfileKind.Editing;
+    public bool IsGamingActive => !SmartAutoEnabled && _activeMasterProfile == MasterProfileKind.Gaming;
+    public bool IsDgpuGated => !_isNvidiaAvailable;
+    public string ActiveCpuModeChip => $"{SystemControls.CpuTurboBoostLabel} · {SystemControls.CpuPowerDiagnosticSummary}";
+    public string KeyboardQuickChip => SystemControls.ActiveKeyboardEffectMode == KeyboardEffectMode.Static
+        ? $"Static · {SystemControls.SelectedColorName}"
+        : $"{SystemControls.ActiveKeyboardEffectMode}";
+    public AdaptiveTier SmartAutoActiveTier
+    {
+        get => _smartAutoActiveTier;
+        private set
+        {
+            if (SetProperty(ref _smartAutoActiveTier, value))
+                OnPropertyChanged(nameof(SmartAutoTierBadge));
+        }
+    }
+    public string SmartAutoStatus { get => _smartAutoStatus; private set => SetProperty(ref _smartAutoStatus, value); }
+
+    private void NotifySmartAutoAndProfileState()
+    {
+        OnPropertyChanged(nameof(IsSmartAutoActive));
+        OnPropertyChanged(nameof(SmartAutoAccentState));
+        OnPropertyChanged(nameof(SmartAutoBadgeText));
+        OnPropertyChanged(nameof(SmartAutoTierBadge));
+        OnPropertyChanged(nameof(SmartAutoToggleLabel));
+        OnPropertyChanged(nameof(IsStudyActive));
+        OnPropertyChanged(nameof(IsEntertainmentActive));
+        OnPropertyChanged(nameof(IsEditingActive));
+        OnPropertyChanged(nameof(IsGamingActive));
+    }
+
+    private async Task QuickCleanRamAsync()
+    {
+        if (!OptimizerUnlocked)
+        {
+            MasterProfileStatus = "Unlock Optimizer (Ctrl+7) or use Quick Arm before cleaning RAM.";
+            return;
+        }
+
+        var result = await Optimizer.CleanRamAsync();
+        if (result is not null)
+            MasterProfileStatus = result.Message;
+    }
+    public string SmartAutoConfigPath => _smartAutoConfigService.ConfigPath;
+    public bool AutoSwitchRefreshOnPowerChange
+    {
+        get => _smartAutoConfig.AutoSwitchRefreshOnPowerChange;
+        set
+        {
+            if (_smartAutoConfig.AutoSwitchRefreshOnPowerChange == value)
+                return;
+            _smartAutoConfig.AutoSwitchRefreshOnPowerChange = value;
+            _adaptiveEngine.UpdateConfig(_smartAutoConfig);
+            _smartAutoConfigService.Save(_smartAutoConfig);
+            OnPropertyChanged();
+        }
+    }
+    public string NewGameProcess { get => _newGameProcess; set => SetProperty(ref _newGameProcess, value); }
+    public string NewEditingProcess { get => _newEditingProcess; set => SetProperty(ref _newEditingProcess, value); }
+    public IReadOnlyList<string> CustomGameProcesses => _smartAutoConfig.CustomGameProcesses.ToArray();
+    public IReadOnlyList<string> CustomEditingProcesses => _smartAutoConfig.CustomEditingProcesses.ToArray();
+    public string MasterProfileStatus { get => _masterProfileStatus; private set => SetProperty(ref _masterProfileStatus, value); }
+    public double CpuTemperaturePercent { get => _cpuTemperaturePercent; private set => SetProperty(ref _cpuTemperaturePercent, value); }
+    public double GpuTemperaturePercent { get => _gpuTemperaturePercent; private set => SetProperty(ref _gpuTemperaturePercent, value); }
     public string DiagnosticActionStatus { get => _diagnosticActionStatus; private set => SetProperty(ref _diagnosticActionStatus, value); }
     public string WorkspaceEyebrow => ActiveWorkspace switch
     {
@@ -215,6 +519,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Workspace.Battery => "BATTERY",
         Workspace.GPU => "GRAPHICS PROCESSOR",
         Workspace.Keyboard => "KEYBOARD",
+        Workspace.Optimizer => "SYSTEM OPTIMIZER",
         Workspace.Diagnostics => "DIAGNOSTICS",
         _ => throw new InvalidOperationException($"Unknown workspace: {ActiveWorkspace}")
     };
@@ -222,21 +527,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         Workspace.Dashboard => "Your machine, at a glance.",
         Workspace.Monitoring => "Live system monitoring",
-        Workspace.Performance => "Performance capabilities",
-        Workspace.Battery => "Battery status",
+        Workspace.Performance => "Performance & CPU tuning",
+        Workspace.Battery => "Battery Overview & Charge Control",
         Workspace.GPU => "Graphics processor telemetry",
         Workspace.Keyboard => "Keyboard capabilities",
+        Workspace.Optimizer => "System & Gaming Optimizer",
         Workspace.Diagnostics => "Diagnostics hub",
         _ => throw new InvalidOperationException($"Unknown workspace: {ActiveWorkspace}")
     };
     public string WorkspaceSubtitle => ActiveWorkspace switch
     {
-        Workspace.Dashboard => "A lightweight foundation for a laptop-first control center.",
+        Workspace.Dashboard => "Action-first controls, 4 smart profiles, and live thermal telemetry.",
         Workspace.Monitoring => "System and sensor telemetry stays read-only; CLV0001 fan modes require an explicit session unlock.",
-        Workspace.Performance => "OS-native controls are reversible; CLV0001 fan control is opt-in and all other OEM writes remain blocked.",
-        Workspace.Battery => "Read-only Windows battery telemetry; charge-threshold writes remain blocked.",
-        Workspace.GPU => "Driver-reported graphics telemetry. No GPU mode changes are available.",
-        Workspace.Keyboard => "Keyboard status is not exposed; lighting writes and OEM DLL loading are disabled.",
+        Workspace.Performance => "CPU Turbo Boost / EPP / Max State (powrprof), PL1/PL2/PL4 limits (0x44), and display refresh switching.",
+        Workspace.Battery => "Windows battery telemetry and opt-in CLV0001 charge limits (0x15/0x16/0x1F).",
+        Workspace.GPU => "Driver-reported graphics telemetry and RTX 4060 NVML clock cap tuning.",
+        Workspace.Keyboard => "Opt-in CLV0001 keyboard brightness (0x67/0xF4), RGB color (0x67/0xF0–0xF6), sleep timer, and boot effect.",
+        Workspace.Optimizer => "Safe RAM cleaner and reversible Gaming Boost with critical Windows process protection.",
         Workspace.Diagnostics => "Provider inventory, local logs, fan-control status, and safe diagnostic utilities.",
         _ => throw new InvalidOperationException($"Unknown workspace: {ActiveWorkspace}")
     };
@@ -294,6 +601,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string CpuClockValue { get => _cpuClockValue; private set => SetProperty(ref _cpuClockValue, value); }
     public string CpuClockDetail { get => _cpuClockDetail; private set => SetProperty(ref _cpuClockDetail, value); }
     public string CpuPowerValue { get => _cpuPowerValue; private set => SetProperty(ref _cpuPowerValue, value); }
+    public string CpuPowerDetail { get => _cpuPowerDetail; private set => SetProperty(ref _cpuPowerDetail, value); }
     public string CpuFanRpmValue { get => _cpuFanRpmValue; private set => SetProperty(ref _cpuFanRpmValue, value); }
     public string CpuFanDutyValue { get => _cpuFanDutyValue; private set => SetProperty(ref _cpuFanDutyValue, value); }
     public double CpuFanDutyPercent { get => _cpuFanDutyPercent; private set => SetProperty(ref _cpuFanDutyPercent, value); }
@@ -318,8 +626,24 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         CpuFanDutyValue,
         GpuFanRpmValue,
         GpuFanDutyValue);
+    public bool IsNvidiaAvailable => _isNvidiaAvailable;
     public string BuildLabel => AppVersionInfo.BuildLabel;
-    public string SafetyModeLabel => _capabilities.SafetyModeLabel;
+    public string SafetyModeLabel
+    {
+        get
+        {
+            var armed = new List<string>();
+            if (FanControl.IsUnlocked) armed.Add("Fans");
+            if (CpuPowerUnlocked) armed.Add("CPU Power");
+            if (BatteryControlUnlocked) armed.Add("Battery");
+            if (KeyboardControlUnlocked) armed.Add("Keyboard");
+            if (GpuTuningUnlocked) armed.Add("GPU");
+            if (OptimizerUnlocked) armed.Add("Optimizer");
+            return armed.Count == 0
+                ? "SAFE MODE · All Locked"
+                : $"ARMED · {string.Join(", ", armed)}";
+        }
+    }
     public string CapabilitySummary { get => _capabilitySummary; private set => SetProperty(ref _capabilitySummary, value); }
     public HardwareCapabilitySnapshot Capabilities { get => _capabilities; private set => SetProperty(ref _capabilities, value); }
     public string OemBridgeValue { get => _oemBridgeValue; private set => SetProperty(ref _oemBridgeValue, value); }
@@ -387,6 +711,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _clv0001PollingCts = new CancellationTokenSource();
         _ = PollClv0001TelemetryAsync(_clv0001PollingCts.Token);
         _ = FanControl.InitializeAsync();
+        _ = SystemControls.InitializeAsync();
     }
 
     public void Stop()
@@ -446,6 +771,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             LastUpdated = $"Updated {snapshot.SampledAt:HH:mm:ss}";
             Status = "Online · telemetry active";
+
+            if (SmartAutoEnabled)
+                EvaluateSmartAuto(snapshot.CpuUsagePercent ?? 0);
+            Optimizer.RefreshSummary();
         }
         catch (Exception ex)
         {
@@ -597,6 +926,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
 
         CpuPowerValue = TelemetryFormatter.FormatCpuPackagePower(snapshot.CpuPackagePowerW);
+        var hasCpuPower = CpuPowerValue != TelemetryFormatter.UnavailableText;
+        CpuPowerDetail = hasCpuPower
+            ? "Reported CPU Package power (LibreHardwareMonitor)"
+            : IsProcessElevated()
+                ? "Driver blocked (Core Isolation / Memory Integrity)"
+                : "Admin / WinRing0 driver required";
 
         _fallbackFanReadingsAvailable = snapshot.Fans.Count > 0;
         _isCpuTempAvailable = _isClv0001TelemetryAvailable || snapshot.CpuTemperatureC.HasValue;
@@ -645,10 +980,262 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         CpuTemperatureValue = cpuTemperature is double temperature
             ? $"{temperature:0}°C"
             : "N/A";
+        CpuTemperaturePercent = cpuTemperature is double t ? Math.Clamp(t, 0, 100) : 0;
         CpuTemperatureDetail = cpuTemperature is not null
             ? $"Source: {source}"
             : "Not reported by CLV0001 or LibreHardwareMonitor";
         OnPropertyChanged(nameof(Clv0001LiveSummary));
+    }
+
+    private double? GetMaxThermalTemperatureC()
+    {
+        var cpu = _clv0001Snapshot?.CpuTempC ?? _fallbackCpuTemperatureC;
+        var gpu = _isNvidiaAvailable ? _clv0001Snapshot?.GpuEcTempC : null;
+        if (cpu.HasValue && gpu.HasValue)
+            return Math.Max(cpu.Value, gpu.Value);
+        return cpu ?? gpu;
+    }
+
+    public void PauseSmartAutoForManualOverride()
+    {
+        if (!SmartAutoEnabled)
+            return;
+
+        _smartAutoEnabled = false;
+        SmartAutoTriggerText = "Paused · Manual Override";
+        SmartAutoStatus = "Smart Auto paused (manual override)";
+        NotifySmartAutoAndProfileState();
+    }
+
+    public async Task<MasterProfileResult> ApplyMasterProfileAsync(
+        MasterProfileKind profile,
+        bool isManualOverride = false,
+        bool includeRefreshRate = true)
+    {
+        if (isManualOverride)
+        {
+            PauseSmartAutoForManualOverride();
+            ActiveMasterProfile = profile;
+        }
+
+        var applied = new List<string>();
+        var skipped = new List<string>();
+
+        var (targetHz, fanPresetName, pl1, pl2, pl4, turboMode, epp, targetGpuCapMHz, cleanRam, enableBoost) = profile switch
+        {
+            MasterProfileKind.Study => (60u, "Silent Study", 25, 35, 55, CpuTurboBoostMode.Disabled, 85, (int?)null, false, false),
+            MasterProfileKind.Entertainment => (60u, "Balanced", 35, 55, 75, CpuTurboBoostMode.EfficientEnabled, 60, (int?)null, false, false),
+            MasterProfileKind.Editing => (165u, "Balanced", 55, 95, 115, CpuTurboBoostMode.Aggressive, 15, (int?)0, true, false),
+            MasterProfileKind.Gaming => (165u, "Gaming", 55, 95, 115, CpuTurboBoostMode.Aggressive, 0, (int?)_smartAutoConfig.GamingGpuCapMHz, true, true),
+            _ => (165u, "Balanced", 45, 65, 95, CpuTurboBoostMode.Aggressive, 50, (int?)null, false, false)
+        };
+
+        var prevApplying = _isApplyingSmartAuto;
+        _isApplyingSmartAuto = true;
+        try
+        {
+            // 1. Display refresh rate (only when requested; Smart Auto load transitions pass includeRefreshRate: false)
+            if (includeRefreshRate)
+            {
+                if (SystemControls.SupportedRefreshRates.Contains(targetHz))
+                {
+                    await SystemControls.SwitchRefreshRateAsync(targetHz);
+                    applied.Add($"{targetHz} Hz");
+                }
+                else
+                {
+                    skipped.Add($"{targetHz} Hz (unsupported)");
+                }
+            }
+
+            // 2. Fan preset (if Fans unlocked)
+            if (FanControl.IsUnlocked && FanControl.IsAvailable)
+            {
+                var preset = FanControl.Presets.FirstOrDefault(p =>
+                    string.Equals(p.Name, fanPresetName, StringComparison.OrdinalIgnoreCase));
+                if (preset is not null)
+                {
+                    FanControl.SelectedPreset = preset;
+                    FanControl.ApplyPresetCommand.Execute(null);
+                    await FanControl.WaitForPendingOperationsAsync();
+                    applied.Add($"Fan '{preset.Name}'");
+                }
+            }
+            else
+            {
+                skipped.Add("Fans");
+            }
+
+            // 3. CPU power limits & Windows Turbo/EPP tuning (if CPU Power unlocked)
+            if (CpuPowerUnlocked)
+            {
+                SystemControls.CpuPl1Watts = pl1;
+                SystemControls.CpuPl2Watts = pl2;
+                SystemControls.CpuPl4Watts = pl4;
+                await SystemControls.ApplyCpuPowerLimitsAsync();
+                SystemControls.CpuTurboBoostMode = turboMode;
+                SystemControls.CpuEpp = epp;
+                SystemControls.CpuMaxProcessorStatePercent = 100;
+                await SystemControls.ApplyCpuTuningAsync();
+                applied.Add($"CPU {pl1}/{pl2}W · {CpuTuningState.FormatTurboMode(turboMode)} · EPP {epp}");
+            }
+            else
+            {
+                skipped.Add("CPU Power");
+            }
+
+            // 4. GPU Clock Cap (for Editing / Gaming when GPU unlocked & online)
+            if (targetGpuCapMHz.HasValue)
+            {
+                if (GpuTuningUnlocked && IsNvidiaAvailable)
+                {
+                    await GpuTuning.ApplyClockCapQuickAsync(targetGpuCapMHz.Value);
+                    applied.Add(targetGpuCapMHz.Value == 0 ? "GPU Unlocked" : $"GPU {targetGpuCapMHz.Value} MHz Cap");
+                }
+                else
+                {
+                    skipped.Add("GPU");
+                }
+            }
+
+            // 5. System Optimizer: RAM Clean & Gaming Boost (if Optimizer unlocked)
+            if (cleanRam || enableBoost)
+            {
+                if (OptimizerUnlocked)
+                {
+                    if (cleanRam)
+                    {
+                        var ramResult = await Optimizer.CleanRamAsync();
+                        if (ramResult is not null)
+                            applied.Add($"RAM Clean ({ramResult.FreedMB:0} MB)");
+                    }
+
+                    if (enableBoost)
+                    {
+                        await Optimizer.EnableGamingBoostAsync();
+                        applied.Add("Gaming Boost");
+                    }
+                    else if (Optimizer.IsGamingBoostActive)
+                    {
+                        await Optimizer.RestoreNormalModeAsync();
+                        applied.Add("Normal Mode");
+                    }
+                }
+                else
+                {
+                    skipped.Add("Optimizer");
+                }
+            }
+            else if (OptimizerUnlocked && Optimizer.IsGamingBoostActive)
+            {
+                await Optimizer.RestoreNormalModeAsync();
+                applied.Add("Normal Mode");
+            }
+        }
+        finally
+        {
+            _isApplyingSmartAuto = prevApplying;
+        }
+
+        var result = new MasterProfileResult(profile, applied, skipped);
+        MasterProfileStatus = result.Summary;
+        return result;
+    }
+
+    private void EvaluateSmartAuto(double cpuLoadPercent)
+    {
+        var isOnAc = BatteryTelemetry.PowerSource?.Contains("AC", StringComparison.OrdinalIgnoreCase) ?? true;
+        var proc = _foregroundMonitor.GetActiveProcessName();
+        var decision = _adaptiveEngine.Evaluate(new AdaptiveTelemetrySnapshot(
+            IsOnAcPower: isOnAc,
+            CpuLoadPercent: cpuLoadPercent,
+            Gpu3DLoadPercent: _gpuUsage,
+            IsDgpuActive: _isNvidiaAvailable,
+            ForegroundProcessName: proc,
+            TimestampUtc: DateTimeOffset.UtcNow));
+
+        SmartAutoActiveTier = decision.Tier;
+
+        if (decision.ShouldSwitchRefreshRate && decision.TargetRefreshRateHz is uint hz)
+        {
+            if (SystemControls.SupportedRefreshRates.Contains(hz))
+                _ = SystemControls.SwitchRefreshRateAsync(hz);
+        }
+
+        if (decision.IsTransition)
+        {
+            _controlAuditLog.Write(new ControlAuditEntry(
+                DateTimeOffset.UtcNow,
+                "Smart Auto",
+                ControlAction.Applied,
+                decision.Tier.ToString(),
+                decision.Tier.ToString(),
+                $"SmartAuto -> {decision.Tier} (trigger: {decision.Reason})"));
+
+            var mappedProfile = decision.Tier switch
+            {
+                AdaptiveTier.Study => MasterProfileKind.Study,
+                AdaptiveTier.Entertainment => MasterProfileKind.Entertainment,
+                AdaptiveTier.Editing => MasterProfileKind.Editing,
+                AdaptiveTier.Gaming => MasterProfileKind.Gaming,
+                _ => MasterProfileKind.Entertainment
+            };
+            // NEVER switch display refresh rate on load-only transitions; AC<->DC transitions are handled above.
+            _ = ApplyMasterProfileAsync(mappedProfile, isManualOverride: false, includeRefreshRate: false);
+        }
+
+        SmartAutoTriggerText = decision.Reason;
+        SmartAutoStatus = $"Active: {decision.Tier} · Trigger: {decision.Reason}";
+    }
+
+    private void AddCustomGameProcess()
+    {
+        var normalized = AdaptivePerformanceEngine.NormalizeProcessName(NewGameProcess);
+        if (string.IsNullOrEmpty(normalized))
+            return;
+        if (!_smartAutoConfig.CustomGameProcesses.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+        {
+            _smartAutoConfig.CustomGameProcesses.Add(normalized);
+            _smartAutoConfigService.Save(_smartAutoConfig);
+            _adaptiveEngine.UpdateConfig(_smartAutoConfig);
+            OnPropertyChanged(nameof(CustomGameProcesses));
+        }
+        NewGameProcess = string.Empty;
+    }
+
+    private void RemoveCustomGameProcess(string name)
+    {
+        if (_smartAutoConfig.CustomGameProcesses.Remove(name))
+        {
+            _smartAutoConfigService.Save(_smartAutoConfig);
+            _adaptiveEngine.UpdateConfig(_smartAutoConfig);
+            OnPropertyChanged(nameof(CustomGameProcesses));
+        }
+    }
+
+    private void AddCustomEditingProcess()
+    {
+        var normalized = AdaptivePerformanceEngine.NormalizeProcessName(NewEditingProcess);
+        if (string.IsNullOrEmpty(normalized))
+            return;
+        if (!_smartAutoConfig.CustomEditingProcesses.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+        {
+            _smartAutoConfig.CustomEditingProcesses.Add(normalized);
+            _smartAutoConfigService.Save(_smartAutoConfig);
+            _adaptiveEngine.UpdateConfig(_smartAutoConfig);
+            OnPropertyChanged(nameof(CustomEditingProcesses));
+        }
+        NewEditingProcess = string.Empty;
+    }
+
+    private void RemoveCustomEditingProcess(string name)
+    {
+        if (_smartAutoConfig.CustomEditingProcesses.Remove(name))
+        {
+            _smartAutoConfigService.Save(_smartAutoConfig);
+            _adaptiveEngine.UpdateConfig(_smartAutoConfig);
+            OnPropertyChanged(nameof(CustomEditingProcesses));
+        }
     }
 
     private void ApplyFanReadings(Clv0001SensorSnapshot? snapshot)
@@ -659,8 +1246,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         GpuFanRpmValue = snapshot is null ? "Unavailable" : $"{snapshot.GpuFanRpm:0} RPM";
         GpuFanDutyPercent = snapshot?.GpuFanDutyPercent ?? 0;
         GpuFanDutyValue = snapshot is null ? "Unavailable" : $"{snapshot.GpuFanDutyPercent}%";
-        CpuFanRpmSparkline.Record(snapshot?.CpuFanRpm, CpuFanRpmValue);
-        GpuFanRpmSparkline.Record(snapshot?.GpuFanRpm, GpuFanRpmValue);
+        var cpuSparklineRpm = _cpuFanDebouncer.Filter(snapshot?.CpuFanRpm);
+        var gpuSparklineRpm = _gpuFanDebouncer.Filter(snapshot?.GpuFanRpm);
+        CpuFanRpmSparkline.Record(cpuSparklineRpm, cpuSparklineRpm is double cr ? $"{cr:0} RPM" : "Unavailable");
+        GpuFanRpmSparkline.Record(gpuSparklineRpm, gpuSparklineRpm is double gr ? $"{gr:0} RPM" : "Unavailable");
         GpuEcTemperatureValue = TelemetryFormatter.FormatGpuEcTemperature(
             snapshot?.GpuEcTempC,
             _isNvidiaAvailable);
@@ -683,7 +1272,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void ApplyGpuSnapshot(GpuSnapshot snapshot)
     {
         GpuStatus = snapshot.StatusMessage;
+        var prevAvailable = _isNvidiaAvailable;
         _isNvidiaAvailable = snapshot.IsAvailable;
+        if (prevAvailable != _isNvidiaAvailable)
+        {
+            OnPropertyChanged(nameof(IsNvidiaAvailable));
+            OnPropertyChanged(nameof(IsDgpuGated));
+        }
+        GpuTuning.NotifyAvailabilityOrLockChanged();
         UpdateGpuEcTemperature();
         UpdateCapabilities();
 
@@ -698,6 +1294,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             GpuMemoryClockValue = "N/A";
             GpuUsage = 0;
             GpuMemoryUsage = 0;
+            GpuTemperaturePercent = 0;
             GpuUsageDetail = "NVIDIA driver telemetry is unavailable";
             GpuTemperatureDetail = "No temperature reading received";
             GpuMemoryDetail = "No dedicated VRAM reading received";
@@ -713,6 +1310,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         GpuUsage = snapshot.UtilizationPercent ?? 0;
         GpuUsageValue = TelemetryFormatter.FormatMetric(snapshot.UtilizationPercent, "0", "%");
         GpuTemperatureValue = TelemetryFormatter.FormatMetric(snapshot.TemperatureC, "0", "°C");
+        GpuTemperaturePercent = snapshot.TemperatureC is double gt ? Math.Clamp(gt, 0, 100) : 0;
         GpuPowerValue = TelemetryFormatter.FormatMetric(snapshot.PowerWatts, "0.0", " W");
         GpuCoreClockValue = TelemetryFormatter.FormatMetric(snapshot.CoreClockMHz, "0", " MHz");
         GpuMemoryClockValue = TelemetryFormatter.FormatMetric(snapshot.MemoryClockMHz, "0", " MHz");
@@ -755,7 +1353,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             isFanRpmAvailable: _isFanRpmAvailable,
             isBatteryTelemetryAvailable: _isBatteryTelemetryAvailable,
             isFanControlAvailable: FanControl.IsAvailable,
-            isFanControlUnlocked: FanControl.IsUnlocked);
+            isFanControlUnlocked: FanControl.IsUnlocked,
+            isCpuPowerUnlocked: CpuPowerUnlocked,
+            isBatteryControlUnlocked: BatteryControlUnlocked,
+            isKeyboardControlUnlocked: KeyboardControlUnlocked);
         CapabilitySummary = Capabilities.Summary;
         OnPropertyChanged(nameof(SafetyModeLabel));
         OnPropertyChanged(nameof(PerformanceCapabilities));
@@ -792,21 +1393,36 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 "CLV0001 Read-Only Telemetry",
                 Clv0001TelemetryStatus))
             .Append(new DiagnosticProviderState("CLV0001 Fan Control", FanControl.DiagnosticStatus))
+            .Append(new DiagnosticProviderState("Battery Charge Mode (0x15)", SystemControls.BatteryModeReadout))
+            .Append(new DiagnosticProviderState("OEM Power Mode (0x36)", SystemControls.CurrentOemPowerModeLabel))
+            .Append(new DiagnosticProviderState("CPU Power Limits (0x44)", SystemControls.CpuPowerDiagnosticSummary))
+            .Append(new DiagnosticProviderState("CPU Tuning (powrprof)", SystemControls.CpuTuningDiagnosticSummary))
+            .Append(new DiagnosticProviderState("Keyboard Lighting (0x67/0x79)", SystemControls.KeyboardDiagnosticSummary))
+            .Append(new DiagnosticProviderState("GPU Tuning (NVML)", GpuTuning.DiagnosticSummary))
+            .Append(new DiagnosticProviderState("System Optimizer", Optimizer.DiagnosticSummary))
+            .Append(new DiagnosticProviderState("Display Refresh Rates", SystemControls.SupportedRefreshRatesSummary))
             .Append(new DiagnosticProviderState("Battery telemetry", BatteryTelemetry.IsAvailable ? "Available" : "Unavailable"))
             .ToArray();
         var summary = new DiagnosticSummaryData(
             BuildLabel,
             IsProcessElevated(),
-            $"{CpuValue} load; {CpuClockValue} clock; {CpuTemperatureValue} temperature; CPU Fan {CpuFanRpmValue} ({CpuFanDutyValue}); {FanControl.DiagnosticStatus}",
+            $"{CpuValue} load; {CpuClockValue} clock; {CpuTemperatureValue} temperature; CPU Fan {CpuFanRpmValue} ({CpuFanDutyValue}); {FanControl.DiagnosticStatus}; OEM Power Mode {SystemControls.CurrentOemPowerModeLabel}; CPU Limits {SystemControls.CpuPowerDiagnosticSummary}",
             $"{GpuName}; {GpuUsageValue}; {GpuTemperatureValue}; GPU Fan {GpuFanRpmValue} ({GpuFanDutyValue}); Hot Spot {GpuHotSpotTemperatureValue}; Memory Junction {GpuMemoryJunctionTemperatureValue}; Core/Mem clocks {GpuCoreClockValue}/{GpuMemoryClockValue}; VRAM {GpuMemoryValue}; Package Power {GpuPowerValue}; Intel UHD {IntelGpuCoreClockValue}, 3D {IntelGpu3dLoadValue}, Decode {IntelGpuDecodeLoadValue}, Shared VRAM {IntelGpuSharedMemoryValue}; GPU EC Temp {GpuEcTemperatureValue}; Factory curves {FanControl.FactoryTableSummary}",
-            $"{BatteryTelemetry.ChargePercent} charge; {BatteryTelemetry.ChargeRate}",
-            $"{ReadOnlyStatus.PrimaryDisplayResolution}; {ReadOnlyStatus.PrimaryDisplayRefreshRate}",
+            $"{BatteryTelemetry.ChargePercent} charge; {BatteryTelemetry.ChargeRate}; Charge Mode {SystemControls.BatteryModeReadout}",
+            $"{ReadOnlyStatus.PrimaryDisplayResolution}; {ReadOnlyStatus.PrimaryDisplayRefreshRate}; Supported [{SystemControls.SupportedRefreshRatesSummary}]",
             ReadOnlyStatus.ActivePowerPlan,
             $"{OemBridgeValue} — {OemBridgeDetail}",
             providers,
             ActivePreset: FanControl.ActivePresetName,
             TrayState: TrayStateLabel,
-            PresetsPath: FanControl.PresetsPath);
+            PresetsPath: FanControl.PresetsPath,
+            KeyboardStatus: SystemControls.KeyboardDiagnosticSummary,
+            CpuPowerLimits: SystemControls.CpuPowerDiagnosticSummary,
+            GpuTuningStatus: GpuTuning.DiagnosticSummary,
+            SmartAutoStatus: SmartAutoStatus,
+            SmartAutoConfigPath: SmartAutoConfigPath,
+            CpuTuningStatus: SystemControls.CpuTuningDiagnosticSummary,
+            OptimizerStatus: Optimizer.DiagnosticSummary);
         return DiagnosticSummaryFormatter.BuildDiagnosticSummary(summary);
     }
 
@@ -847,6 +1463,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         try
         {
+            if (GpuTuning.HasSessionOverride)
+                _ = await GpuTuning.AutoRevertOnShutdownAsync();
+            if (Optimizer.IsGamingBoostActive)
+                _ = await Optimizer.AutoRevertOnShutdownAsync();
+
             var result = await FanControl.AutoRevertOnShutdownAsync();
             FanControl.RefreshFromService();
             if (!result.Succeeded)
@@ -882,6 +1503,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ReadOnlyStatus.Dispose();
         BatteryTelemetry.Dispose();
         FanControl.Dispose();
+        SystemControls.Dispose();
+        GpuTuning.Dispose();
+        Optimizer.Dispose();
         OsControls.Dispose();
         _gpuPollingCts?.Dispose();
         _gpuPollingCts = null;

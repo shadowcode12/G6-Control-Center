@@ -298,6 +298,7 @@ public interface ITrayIconService : IDisposable
     event EventHandler? AutomaticModeRequested;
     event EventHandler? MaximumModeRequested;
     event EventHandler? RestoreAutomaticRequested;
+    event EventHandler? SmartAutoToggleRequested;
     event EventHandler? ExitRequested;
 
     bool IsVisible { get; }
@@ -309,8 +310,8 @@ public interface ITrayIconService : IDisposable
     void Hide();
     void BeginTeardown();
     void CancelTeardown();
-    void UpdateTooltip(string cpuTemp, string gpuEcTemp, string cpuFanRpm, string gpuFanRpm, bool isArmed);
-    void UpdateMenuState(bool canControl, bool canRestoreAutomatic, Clv0001FanMode? activeMode);
+    void UpdateTooltip(string cpuTemp, string gpuEcTemp, string cpuFanRpm, string gpuFanRpm, bool isArmed, string? smartAutoTier = null);
+    void UpdateMenuState(bool canControl, bool canRestoreAutomatic, Clv0001FanMode? activeMode, bool smartAutoEnabled = false);
 }
 
 public sealed class TrayIconService : ITrayIconService
@@ -324,6 +325,7 @@ public sealed class TrayIconService : ITrayIconService
     private WinForms.ToolStripMenuItem? _automaticItem;
     private WinForms.ToolStripMenuItem? _maximumItem;
     private WinForms.ToolStripMenuItem? _restoreAutomaticItem;
+    private WinForms.ToolStripMenuItem? _smartAutoItem;
     private WinForms.ToolStripMenuItem? _exitItem;
     private Drawing.Icon? _icon;
     private bool _disposed;
@@ -334,6 +336,7 @@ public sealed class TrayIconService : ITrayIconService
     public event EventHandler? AutomaticModeRequested;
     public event EventHandler? MaximumModeRequested;
     public event EventHandler? RestoreAutomaticRequested;
+    public event EventHandler? SmartAutoToggleRequested;
     public event EventHandler? ExitRequested;
 
     public bool IsVisible => _notifyIcon?.Visible ?? false;
@@ -365,10 +368,14 @@ public sealed class TrayIconService : ITrayIconService
         _restoreAutomaticItem = new WinForms.ToolStripMenuItem("Restore Automatic") { Enabled = false };
         _restoreAutomaticItem.Click += OnRestoreAutomaticClicked;
 
+        _smartAutoItem = new WinForms.ToolStripMenuItem("Smart Auto: Off") { CheckOnClick = false };
+        _smartAutoItem.Click += OnSmartAutoClicked;
+
         _exitItem = new WinForms.ToolStripMenuItem("Exit (Auto-Revert)");
         _exitItem.Click += OnExitClicked;
 
         _contextMenu.Items.Add(_openItem);
+        _contextMenu.Items.Add(_smartAutoItem);
         _contextMenu.Items.Add(_automaticItem);
         _contextMenu.Items.Add(_maximumItem);
         _contextMenu.Items.Add(_restoreAutomaticItem);
@@ -429,17 +436,24 @@ public sealed class TrayIconService : ITrayIconService
         string gpuEcTemp,
         string cpuFanRpm,
         string gpuFanRpm,
-        bool isArmed)
+        bool isArmed,
+        string? smartAutoTier = null)
     {
-        CurrentTooltip = FormatTooltip(cpuTemp, gpuEcTemp, cpuFanRpm, gpuFanRpm, isArmed);
+        CurrentTooltip = FormatTooltip(cpuTemp, gpuEcTemp, cpuFanRpm, gpuFanRpm, isArmed, smartAutoTier);
         if (!IsDisposed && !IsTearingDown && _notifyIcon is not null)
             _notifyIcon.Text = CurrentTooltip;
     }
 
-    public void UpdateMenuState(bool canControl, bool canRestoreAutomatic, Clv0001FanMode? activeMode)
+    public void UpdateMenuState(bool canControl, bool canRestoreAutomatic, Clv0001FanMode? activeMode, bool smartAutoEnabled = false)
     {
         if (IsDisposed || IsTearingDown || !_initialized)
             return;
+
+        if (_smartAutoItem is not null)
+        {
+            _smartAutoItem.Checked = smartAutoEnabled;
+            _smartAutoItem.Text = smartAutoEnabled ? "Smart Auto: On" : "Smart Auto: Off";
+        }
 
         if (_automaticItem is not null)
         {
@@ -502,6 +516,12 @@ public sealed class TrayIconService : ITrayIconService
             RestoreAutomaticRequested?.Invoke(this, EventArgs.Empty);
     }
 
+    private void OnSmartAutoClicked(object? sender, EventArgs e)
+    {
+        if (!IsDisposed && !IsTearingDown)
+            SmartAutoToggleRequested?.Invoke(this, EventArgs.Empty);
+    }
+
     private void OnExitClicked(object? sender, EventArgs e) => TryTriggerExitRequest();
 
     public static string FormatTooltip(
@@ -509,7 +529,8 @@ public sealed class TrayIconService : ITrayIconService
         string gpuEcTemp,
         string cpuFanRpm,
         string gpuFanRpm,
-        bool isArmed)
+        bool isArmed,
+        string? smartAutoTier = null)
     {
         var cpu = CompactToken(cpuTemp, "N/A");
         var gpu = gpuEcTemp.Contains("gated", StringComparison.OrdinalIgnoreCase) ||
@@ -520,7 +541,9 @@ public sealed class TrayIconService : ITrayIconService
         var gpuRpm = CompactRpm(gpuFanRpm);
         var lockState = isArmed ? "Armed" : "Locked";
 
-        var text = $"G6 · C {cpu} · G {gpu} · {cpuRpm}/{gpuRpm} · {lockState}";
+        var text = string.IsNullOrWhiteSpace(smartAutoTier)
+            ? $"G6 · C {cpu} · G {gpu} · {cpuRpm}/{gpuRpm} · {lockState}"
+            : $"G6 · {smartAutoTier} · C {cpu} · {cpuRpm}/{gpuRpm}";
         return text.Length <= MaxTooltipLength
             ? text
             : text[..MaxTooltipLength];
@@ -607,12 +630,15 @@ public sealed class TrayIconService : ITrayIconService
             _maximumItem.Click -= OnMaximumClicked;
         if (_restoreAutomaticItem is not null)
             _restoreAutomaticItem.Click -= OnRestoreAutomaticClicked;
+        if (_smartAutoItem is not null)
+            _smartAutoItem.Click -= OnSmartAutoClicked;
         if (_exitItem is not null)
             _exitItem.Click -= OnExitClicked;
 
         _contextMenu?.Dispose();
         _contextMenu = null;
         _openItem = null;
+        _smartAutoItem = null;
         _automaticItem = null;
         _maximumItem = null;
         _restoreAutomaticItem = null;

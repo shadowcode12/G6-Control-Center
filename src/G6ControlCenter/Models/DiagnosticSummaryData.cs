@@ -14,4 +14,11 @@ public sealed record DiagnosticSummaryData(
     IReadOnlyList<DiagnosticProviderState> Providers,
     string? ActivePreset = null,
     string? TrayState = null,
-    string? PresetsPath = null);
+    string? PresetsPath = null,
+    string? KeyboardStatus = null,
+    string? CpuPowerLimits = null,
+    string? GpuTuningStatus = null,
+    string? SmartAutoStatus = null,
+    string? SmartAutoConfigPath = null,
+    string? CpuTuningStatus = null,
+    string? OptimizerStatus = null);
