@@ -15,9 +15,9 @@ public sealed class HardwareCapabilityModelTests
             isCpuPackagePowerAvailable: true,
             isFanRpmAvailable: true);
 
-        Assert.Equal("0.7.0", snapshot.Version);
+        Assert.Equal("0.9.2", snapshot.Version);
         Assert.Equal(AppVersionInfo.Version, snapshot.Version);
-        Assert.Equal("SAFE MODE", snapshot.SafetyModeLabel);
+        Assert.Equal("SAFE MODE · Fan Writes Locked", snapshot.SafetyModeLabel);
         Assert.False(snapshot.HardwareWritesEnabled);
         Assert.All(snapshot.Capabilities.Where(capability =>
             capability.Access != CapabilityAccess.OsNativeReversible), capability => Assert.False(capability.IsWriteEnabled));
@@ -28,7 +28,7 @@ public sealed class HardwareCapabilityModelTests
         Assert.NotEmpty(disabled);
         Assert.All(disabled, cap => Assert.Equal(CapabilityStatus.Blocked, cap.Status));
         Assert.Equal(snapshot.Capabilities.Count,
-            snapshot.ReadOnlyCount + snapshot.ReversibleControlCount + snapshot.DisabledWriteCount);
+            snapshot.ReadOnlyCount + snapshot.ReversibleControlCount + snapshot.DisabledWriteCount + snapshot.OptInControlCount);
     }
 
     [Fact]
@@ -44,9 +44,13 @@ public sealed class HardwareCapabilityModelTests
         Assert.Equal(
             CapabilityStatus.Unavailable,
             unavailable.Capabilities.Single(c => c.Id == "cpu.package-power").Status);
+        Assert.Equal(
+            CapabilityStatus.Unavailable,
+            unavailable.Capabilities.Single(c => c.Id == "oem.clv0001-readonly-telemetry").Status);
 
         var available = HardwareCapabilitySnapshot.Create(
             isClv0001Published: true,
+            isClv0001TelemetryAvailable: true,
             isNvidiaAvailable: true,
             isCpuPackagePowerAvailable: true);
         Assert.Equal(
@@ -58,14 +62,30 @@ public sealed class HardwareCapabilityModelTests
         Assert.Equal(
             CapabilityStatus.Available,
             available.Capabilities.Single(c => c.Id == "cpu.package-power").Status);
+        Assert.Equal(
+            CapabilityStatus.Available,
+            available.Capabilities.Single(c => c.Id == "oem.clv0001-readonly-telemetry").Status);
     }
 
     [Fact]
-    public void AppVersionInfo_MatchesExpectedV070Labels()
+    public void AppVersionInfo_MatchesExpectedV092Labels()
     {
-        Assert.Equal("0.7.0", AppVersionInfo.Version);
-        Assert.Equal("v0.7.0", AppVersionInfo.DisplayVersion);
-        Assert.Equal("v0.7.0 · OS-Native Controls & Audit Log", AppVersionInfo.BuildLabel);
+        Assert.Equal("0.9.2", AppVersionInfo.Version);
+        Assert.Equal("v0.9.2", AppVersionInfo.DisplayVersion);
+        Assert.Equal("v0.9.2 · Controlled CLV0001 Fan Control", AppVersionInfo.BuildLabel);
+    }
+
+    [Fact]
+    public void Create_ReportsCpuTemperatureAndFanSensorsFromActiveClv0001Telemetry()
+    {
+        var snapshot = HardwareCapabilitySnapshot.Create(isClv0001TelemetryAvailable: true);
+
+        var cpuTemperature = snapshot.Capabilities.Single(capability => capability.Id == "cpu.temperature");
+        var fanRpm = snapshot.Capabilities.Single(capability => capability.Id == "cooling.fan-rpm");
+        Assert.Equal(CapabilityStatus.Available, cpuTemperature.Status);
+        Assert.Equal("CLV0001 read-only EC telemetry", cpuTemperature.Source);
+        Assert.Equal(CapabilityStatus.Available, fanRpm.Status);
+        Assert.Equal("CLV0001 read-only CPU/GPU fan tach", fanRpm.Source);
     }
 
     [Fact]
@@ -94,7 +114,7 @@ public sealed class HardwareCapabilityModelTests
     }
 
     [Fact]
-    public void Create_DistinguishesReversibleOsControlsFromBlockedOemHardwareWrites()
+    public void Create_DistinguishesOsControlsOptInFanControlAndBlockedOemWrites()
     {
         var snapshot = HardwareCapabilitySnapshot.Create();
         var display = snapshot.Capabilities.Single(capability => capability.Id == "control.display-refresh-rate");
@@ -108,8 +128,8 @@ public sealed class HardwareCapabilityModelTests
         Assert.True(display.IsWriteEnabled);
         Assert.True(powerPlan.IsWriteEnabled);
         Assert.All(snapshot.Capabilities.Where(capability =>
-                capability.Id is "control.fan-curves" or "control.thermal-profile" or
-                    "control.battery-threshold" or "control.gpu-mode" or "control.keyboard-lighting"),
+                capability.Id is "control.thermal-profile" or "control.battery-threshold" or
+                    "control.gpu-mode" or "control.keyboard-lighting"),
             capability =>
             {
                 Assert.Equal(CapabilityAccess.Disabled, capability.Access);
@@ -117,11 +137,64 @@ public sealed class HardwareCapabilityModelTests
                 Assert.Equal("Blocked · Safe Mode (hardware writes disabled)", capability.AccessLabel);
             });
         Assert.Equal("Fan Curve", snapshot.Capabilities.Single(capability => capability.Id == "control.fan-curves").Name);
+        var fanControl = snapshot.Capabilities.Single(capability => capability.Id == "control.fan-curves");
+        Assert.Equal(CapabilityAccess.OptInHardwareControl, fanControl.Access);
+        Assert.Equal(CapabilityStatus.Unavailable, fanControl.Status);
+        Assert.Equal("Opt-In · CLV0001", fanControl.AccessLabel);
         Assert.Equal("Thermal Profile", snapshot.Capabilities.Single(capability => capability.Id == "control.thermal-profile").Name);
         Assert.Equal("Battery Charge Limit", snapshot.Capabilities.Single(capability => capability.Id == "control.battery-threshold").Name);
         Assert.Equal("GPU Mode", snapshot.Capabilities.Single(capability => capability.Id == "control.gpu-mode").Name);
         Assert.Equal("Keyboard RGB", snapshot.Capabilities.Single(capability => capability.Id == "control.keyboard-lighting").Name);
+        var nonFanWrites = snapshot.Capabilities.Single(capability => capability.Id == "control.oem-io");
+        Assert.Equal("Keyboard & Non-Fan CLV0001 / EC Writes", nonFanWrites.Name);
+        Assert.Equal(
+            "Blocked — Safe Mode. Keyboard RGB, hotkeys, and all non-fan OEM writes remain blocked.",
+            nonFanWrites.Detail);
+        Assert.Contains("read-only telemetry + opt-in fan control",
+            HardwareCapabilitySnapshot.Create(isClv0001Published: true).Capabilities
+                .Single(capability => capability.Id == "oem.clv0001-discovery").Detail);
         Assert.False(snapshot.HardwareWritesEnabled);
         Assert.False(OemBridgeConfiguration.OEM_BRIDGE_WRITES_ENABLED);
+    }
+
+    [Fact]
+    public void Create_ArmsOnlyTheAvailableFanControlCapabilityAfterExplicitUnlock()
+    {
+        var locked = HardwareCapabilitySnapshot.Create(isFanControlAvailable: true);
+        var lockedFanControl = locked.Capabilities.Single(capability => capability.Id == "control.fan-curves");
+        Assert.Equal(CapabilityStatus.Available, lockedFanControl.Status);
+        Assert.False(lockedFanControl.IsWriteEnabled);
+        Assert.False(locked.FanControlWritesArmed);
+        Assert.False(locked.HardwareWritesEnabled);
+
+        var unlocked = HardwareCapabilitySnapshot.Create(
+            isFanControlAvailable: true,
+            isFanControlUnlocked: true);
+        Assert.Equal("FAN CONTROL ARMED", unlocked.SafetyModeLabel);
+        Assert.True(unlocked.Capabilities.Single(capability => capability.Id == "control.fan-curves").IsWriteEnabled);
+        Assert.True(unlocked.FanControlWritesArmed);
+        Assert.False(unlocked.HardwareWritesEnabled);
+        Assert.False(OemBridgeConfiguration.OEM_BRIDGE_WRITES_ENABLED);
+    }
+
+    [Fact]
+    public void Create_ReportsFanCurveStatusForAvailabilityAndLockState()
+    {
+        var unavailable = HardwareCapabilitySnapshot.Create()
+            .Capabilities.Single(capability => capability.Id == "control.fan-curves");
+        var locked = HardwareCapabilitySnapshot.Create(isFanControlAvailable: true)
+            .Capabilities.Single(capability => capability.Id == "control.fan-curves");
+        var armed = HardwareCapabilitySnapshot.Create(
+                isFanControlAvailable: true,
+                isFanControlUnlocked: true)
+            .Capabilities.Single(capability => capability.Id == "control.fan-curves");
+
+        Assert.Equal("Unavailable", unavailable.StatusLabel);
+        Assert.Equal("Opt-In · Locked", locked.StatusLabel);
+        Assert.Equal("Opt-In · Armed", armed.StatusLabel);
+        Assert.Equal(CapabilityStatus.Available, locked.Status);
+        Assert.Equal(CapabilityStatus.Available, armed.Status);
+        Assert.DoesNotContain("Blocked", locked.StatusLabel, StringComparison.Ordinal);
+        Assert.DoesNotContain("Blocked", armed.StatusLabel, StringComparison.Ordinal);
     }
 }

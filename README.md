@@ -6,12 +6,16 @@ A Windows-first, independent control center for the GIGABYTE G6 KF. The active W
 
 ## Windows application
 
-### Current milestone: v0.7.0 — OS-native controls and control audit log
+### Current milestone: v0.9.2 — Controlled CLV0001 Fan Control
 
 - WPF application using an MVVM-style structure.
-- Native WPF Monitoring sparklines keep up to 60 valid samples for CPU load, GPU utilization/temperature, and signed battery power rate. Missing/non-finite readings are skipped and never converted to zero; series show `N/A` or `Collecting samples...` until enough real samples exist.
+- Native WPF Monitoring sparklines keep up to 60 valid samples for CPU load, GPU utilization/temperature, fan RPM, and signed battery power rate. Missing/non-finite readings are skipped and never converted to zero; series show `N/A` or `Collecting samples...` until enough real samples exist.
 - Dedicated Diagnostics workspace (`Ctrl+7`) for WMI/PDH/ACPI thermal/CLEVO_GET and OEM adapter availability, CLV0001 interface discovery, optional driver-inventory findings, and read-only tails of `hardware-sensors.log`, `startup.log`, and `control-audit.log`.
 - Diagnostics utilities copy a plain-text telemetry/provider summary and open the existing logs folder; absent logs and inventories are reported without creating placeholder files.
+- Read-only live CPU temperature and CPU/GPU fan RPM and duty telemetry through the verified `CLV0001` device interface and `_DSM` function 12 (`IOCTL 0x00322400`). CPU temperature uses the EC reading first and LibreHardwareMonitor as fallback; `TZ0__0` remains a static diagnostics stub, never a live temperature source.
+- Extended NVIDIA GPU telemetry includes hotspot and memory-junction temperatures, clocks, VRAM, and package power; Intel UHD telemetry includes core clock, 3D/video-decode load, and shared memory.
+- CLV0001 fan control is a separate, opt-in session feature, locked by default. Automatic/Maximum modes, applied automatic increments, and validated custom curves use a narrow volatile fan-command allowlist, are audited, and auto-revert on exit by default.
+- Custom CPU/GPU fan curves have monotonicity and safety-bound validation; curve edits are local until explicitly applied. Increment slider changes are likewise local until **Apply**.
 - The optional driver inventory is read from `%LOCALAPPDATA%\\G6ControlCenter\\Logs\\driver-inventory.json` and analyzed with the existing schema/loader. It is never collected from hardware by the Diagnostics workspace.
 - CPU utilization through Windows `GetSystemTimes`.
 - A labelled effective CPU-frequency estimate from CPUID leaf `0x16` and the Windows Processor Information `% Processor Performance` PDH counter, with `Win32_Processor.MaxClockSpeed` × PDH fallback when CPUID nominal MHz is unavailable; both are derived values, not direct per-core clock sensors.
@@ -22,11 +26,11 @@ A Windows-first, independent control center for the GIGABYTE G6 KF. The active W
 - Windows power plans are enumerated by `PowerEnumerate(ACCESS_SCHEME)` and `PowerReadFriendlyName`; switching uses `PowerSetActiveScheme` and verifies the active GUID with `PowerGetActiveScheme`. The previous plan is available for one-click restoration.
 - OS-native settings are labeled **OS-native · reversible** and are separate from OEM hardware capabilities. Display and power-plan controls invoke documented Windows settings APIs only after explicit user actions.
 - Timestamped OS-control audit entries are appended to `%LOCALAPPDATA%\\G6ControlCenter\\Logs\\control-audit.log` and are available as a third Diagnostics log tab.
-- Fan curve, thermal profile, battery charge limit, GPU mode and keyboard RGB remain visibly **Blocked · Safe Mode (hardware writes disabled)**. `OEM_BRIDGE_WRITES_ENABLED=false`; no OEM DLLs, CLV0001/AcpiBridge handles, IOCTLs, WMI methods, EC/SMBus/ACPI/HID writes are used.
+- Thermal profile, battery charge limit, GPU mode, keyboard RGB, and non-fan OEM writes remain **Blocked · Safe Mode**. CLV0001 fan control is separately opt-in; `OEM_BRIDGE_WRITES_ENABLED=false` remains in force and does not enable generic OEM writes.
 - Workspace navigation with keyboard shortcuts, active styling, workspace scroll reset, OS-native Performance controls, and status-only Battery/Keyboard views.
-- CLV0001 Insyde bridge presence discovery through Windows Configuration Manager's device-interface list API. This confirms published-path discovery only; the app does not open the device or send IOCTL/ACPI/EC requests.
-- Explicit capability model (`HardwareCapabilitySnapshot`) separating read-only telemetry, discovery-only interfaces, reversible OS-native controls, and blocked hardware-control writes.
-- Single-source-of-truth version metadata (`AppVersionInfo.BuildLabel` = `v0.7.0 · OS-Native Controls & Audit Log`) aligned with `G6ControlCenter.csproj`.
+- CLV0001 interface enumeration through Windows Configuration Manager and read-only telemetry through `cfgmgr32.dll` plus `kernel32.dll`; no OEM vendor DLLs are loaded.
+- Explicit capability model (`HardwareCapabilitySnapshot`) separating read-only telemetry, discovery-only interfaces, reversible OS-native controls, opt-in CLV0001 fan control, and other blocked hardware writes.
+- Single-source-of-truth version metadata (`AppVersionInfo.BuildLabel` = `v0.9.2 · Controlled CLV0001 Fan Control`) aligned with `G6ControlCenter.csproj`.
 - Physical memory through `GlobalMemoryStatusEx`.
 - System drive capacity and usage through `DriveInfo`.
 - System uptime through `Environment.TickCount64`.
@@ -73,7 +77,7 @@ The hardware sensor panel also displays the sensor library's current availabilit
 
 ## Safety boundaries
 
-The application allows explicit, reversible changes to Windows display refresh rate and Windows power plan through documented OS-native APIs. Display modes are pre-tested, require confirmation within 15 seconds, and automatically revert if unconfirmed; power-plan changes are verified and the previous plan can be restored. OS-control tests use mocked backends and never change the test host's settings. The app does **not** write to EC/SMBus/ACPI/HID, change fan curves or thermal profiles, set CPU power limits, switch OEM GPU modes, or alter battery charge thresholds. It does not load OEM DLLs, open CLV0001/AcpiBridge device handles, invoke WMI methods, or issue IOCTLs. `OEM_BRIDGE_WRITES_ENABLED` remains false. LibreHardwareMonitor is used only for sensor discovery and read-only values. Some sensor providers may require elevated access; the application does not request Administrator privileges by default. Missing readings remain unavailable instead of being fabricated.
+The application allows explicit, reversible changes to Windows display refresh rate and Windows power plan through documented OS-native APIs. Display modes are pre-tested, require confirmation within 15 seconds, and automatically revert if unconfirmed; power-plan changes are verified and the previous plan can be restored. OS-control tests use mocked backends and never change the test host's settings. The verified CLV0001 path provides read-only telemetry and a separate, narrowly allowlisted, audited, volatile fan-control feature that starts locked and auto-reverts on exit by default. Thermal profiles, CPU power limits, OEM GPU modes, battery charge thresholds, keyboard lighting, and other generic OEM writes remain blocked. `OEM_BRIDGE_WRITES_ENABLED` remains false; no OEM vendor DLLs are loaded and no WMI methods or NVRAM/AppSettings writes are used. LibreHardwareMonitor is used only for sensor discovery and read-only fallback values. Some sensor providers may require elevated access; the application does not request Administrator privileges by default. Missing readings remain unavailable instead of being fabricated.
 
 ### v0.1 read-only foundation
 

@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="clr-namespace:G6ControlCenter.UI"
+        xmlns:models="clr-namespace:G6ControlCenter.Models"
         Title="G6 Control Center" Height="780" Width="1280"
         MinHeight="680" MinWidth="1050"
         WindowStartupLocation="CenterScreen"
@@ -360,6 +361,121 @@
             <Setter Property="Padding" Value="11,7" />
             <Setter Property="Margin" Value="0,10,8,0" />
         </Style>
+        <Style x:Key="FanModeButton" TargetType="Button" BasedOn="{StaticResource DiagnosticActionButton}">
+            <Setter Property="Background" Value="#202B37" />
+            <Setter Property="BorderBrush" Value="#334155" />
+            <Setter Property="Padding" Value="14,9" />
+            <Setter Property="Margin" Value="0,8,8,0" />
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding FanControl.SelectedMode}" Value="{x:Static models:Clv0001FanMode.Automatic}" />
+                        <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static models:Clv0001FanMode.Automatic}" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Background" Value="#26351E" />
+                    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding FanControl.SelectedMode}" Value="{x:Static models:Clv0001FanMode.Maximum}" />
+                        <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static models:Clv0001FanMode.Maximum}" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Background" Value="#26351E" />
+                    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding FanControl.SelectedMode}" Value="{x:Static models:Clv0001FanMode.Custom}" />
+                        <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static models:Clv0001FanMode.Custom}" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Background" Value="#26351E" />
+                    <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SafetyModeLabelStyle" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource AccentBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding FanControl.IsUnlocked}" Value="True">
+                    <Setter Property="Foreground" Value="#F2B84B" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="CurveSliderTrackButton" TargetType="{x:Type RepeatButton}">
+            <Setter Property="Height" Value="4" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type RepeatButton}">
+                        <Border Height="4" Background="Transparent" CornerRadius="2" VerticalAlignment="Center" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="CurveSliderDecreaseButton" TargetType="{x:Type RepeatButton}"
+               BasedOn="{StaticResource CurveSliderTrackButton}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type RepeatButton}">
+                        <Border Height="4" Background="#386C60" CornerRadius="2" VerticalAlignment="Center" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="CurveSliderThumb" TargetType="{x:Type Thumb}">
+            <Setter Property="Width" Value="14" />
+            <Setter Property="Height" Value="14" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Thumb}">
+                        <Ellipse Fill="#63D8B5" Stroke="#D3FFF0" StrokeThickness="1" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="CurveSlider" TargetType="{x:Type Slider}">
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Margin" Value="5,0,7,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Slider}">
+                        <Grid Height="24">
+                            <Border Height="4" Background="#263644" CornerRadius="2" VerticalAlignment="Center" />
+                            <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}"
+                                   Height="14" VerticalAlignment="Center"
+                                   IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource CurveSliderDecreaseButton}"
+                                                  Command="{x:Static Slider.DecreaseLarge}"
+                                                  CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource CurveSliderThumb}" />
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource CurveSliderTrackButton}"
+                                                  Command="{x:Static Slider.IncreaseLarge}"
+                                                  CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" />
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SafetyModeBadgeStyle" TargetType="Border">
+            <Setter Property="Background" Value="#27351F" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding FanControl.IsUnlocked}" Value="True">
+                    <Setter Property="Background" Value="#3B2F1A" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="DisplayConfirmationVisibility" TargetType="FrameworkElement">
             <Setter Property="Visibility" Value="Collapsed" />
             <Style.Triggers>
@@ -373,7 +489,11 @@
                 <StackPanel>
                     <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding AccessLabel}" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,7,0,0" />
-                    <TextBlock Text="{Binding Status}" FontSize="10" Foreground="{StaticResource AccentBrush}" Margin="0,3,0,0" />
+                    <TextBlock Text="{Binding StatusLabel}" FontSize="10" Foreground="{StaticResource AccentBrush}" Margin="0,3,0,0" />
+                    <TextBlock FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0">
+                        <Run Text="Source: " />
+                        <Run Text="{Binding Source}" />
+                    </TextBlock>
                     <TextBlock Text="{Binding Detail}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,5,0,0" />
                 </StackPanel>
             </Border>
@@ -433,11 +553,11 @@
                     </Button>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom">
-                    <Border Background="{StaticResource SurfaceBrush}" CornerRadius="12" Padding="13" Margin="0,0,0,12">
+                    <Border Style="{StaticResource SafetyModeBadgeStyle}" CornerRadius="12" Padding="13" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Text="DEVELOPMENT BUILD" FontSize="9" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock Text="{Binding SafetyModeLabel}" FontSize="9" Style="{StaticResource SafetyModeLabelStyle}" />
                             <TextBlock Text="{Binding BuildLabel}" FontSize="12" Margin="0,7,0,0" TextWrapping="Wrap" />
-                            <TextBlock Text="Hardware writes disabled" FontSize="10" Foreground="{StaticResource AccentBrush}" Margin="0,5,0,0" />
+                            <TextBlock Text="{Binding FanControl.StatusMessage}" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
                     <TextBlock Text="G6 Control Center is an independent project." TextWrapping="Wrap" Foreground="#667589" FontSize="10" />
@@ -516,7 +636,7 @@
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="READ-ONLY / UNVERIFIED IOCTLs"
+                            <TextBlock Text="READ-ONLY · WHITELISTED CLV0001 IOCTL"
                                        Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" VerticalAlignment="Center" />
                             <Border Grid.Column="1" Background="{StaticResource SurfaceAltBrush}" CornerRadius="10" Padding="9,5" Margin="20,0,0,0">
                                 <TextBlock Text="{Binding BuildLabel}" Foreground="{StaticResource MutedBrush}" FontSize="10" />
@@ -538,7 +658,7 @@
 
                 <Border Style="{StaticResource DiagnosticsStatusVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="16" Padding="18" Margin="0,0,0,20">
                     <StackPanel>
-                        <TextBlock Text="PROVIDER &amp; ADAPTER INVENTORY" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,12" />
+                        <TextBlock Text="PROVIDERS &amp; ADAPTER INVENTORY" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" Margin="0,0,0,12" />
                         <UniformGrid Columns="2" Margin="0,0,0,10">
                             <StackPanel Margin="0,0,12,0">
                                 <TextBlock Text="WMI · Win32_Processor.MaxClockSpeed" FontSize="10" Foreground="{StaticResource MutedBrush}" />
@@ -550,7 +670,7 @@
                                 <TextBlock Text="{Binding ReadOnlyStatus.ProcessorPerformanceNote}" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" TextWrapping="Wrap" />
                             </StackPanel>
                         </UniformGrid>
-                        <ItemsControl ItemsSource="{Binding ReadOnlyStatus.Providers}">
+                        <ItemsControl ItemsSource="{Binding DiagnosticProviderInventory}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel />
@@ -627,7 +747,7 @@
                                Foreground="{StaticResource MutedBrush}" FontSize="10" TextWrapping="Wrap" MaxWidth="360" />
                 </Grid>
 
-                <UniformGrid Style="{StaticResource DashboardGpuVisibility}" Columns="2">
+                <UniformGrid Style="{StaticResource DashboardGpuVisibility}" Columns="3">
                     <Border Style="{StaticResource MetricCard}">
                         <StackPanel>
                             <TextBlock Text="GPU UTILIZATION" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
@@ -658,15 +778,57 @@
                             <TextBlock Text="{Binding GpuPowerDetail}" FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,12,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
+                    <Border Style="{StaticResource MetricCard}">
+                        <StackPanel>
+                            <TextBlock Text="GPU HOT SPOT" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock Text="{Binding GpuHotSpotTemperatureValue}" FontSize="24" FontWeight="SemiBold" Margin="0,12,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource MetricCard}">
+                        <StackPanel>
+                            <TextBlock Text="MEMORY JUNCTION" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock Text="{Binding GpuMemoryJunctionTemperatureValue}" FontSize="24" FontWeight="SemiBold" Margin="0,12,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource MetricCard}">
+                        <StackPanel>
+                            <TextBlock Text="CORE / MEMORY CLOCKS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock Text="{Binding GpuCoreClockValue}" FontSize="17" FontWeight="SemiBold" Margin="0,12,0,2" />
+                            <TextBlock Text="{Binding GpuMemoryClockValue}" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                        </StackPanel>
+                    </Border>
                 </UniformGrid>
 
+                <Border Style="{StaticResource DashboardGpuVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="16" Padding="18" Margin="0,0,0,18">
+                    <StackPanel>
+                        <TextBlock Text="INTEL UHD GRAPHICS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,12" />
+                        <UniformGrid Columns="4">
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock Text="CORE CLOCK" FontSize="9" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="{Binding IntelGpuCoreClockValue}" FontSize="16" Margin="0,5,0,0" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock Text="3D LOAD" FontSize="9" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="{Binding IntelGpu3dLoadValue}" FontSize="16" Margin="0,5,0,0" />
+                            </StackPanel>
+                            <StackPanel Margin="0,0,12,0">
+                                <TextBlock Text="VIDEO DECODE" FontSize="9" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="{Binding IntelGpuDecodeLoadValue}" FontSize="16" Margin="0,5,0,0" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="SHARED VRAM USED" FontSize="9" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="{Binding IntelGpuSharedMemoryValue}" FontSize="16" Margin="0,5,0,0" />
+                            </StackPanel>
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
 
                 <Grid Style="{StaticResource DashboardMonitoringVisibility}" Margin="0,30,0,14">
                     <StackPanel>
                         <TextBlock Text="PROCESSOR &amp; COOLING" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
                         <TextBlock Text="CPU thermals and fan sensors" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,3" />
                     </StackPanel>
-                    <TextBlock Text="{Binding HardwareSensorStatus}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    <TextBlock Text="{Binding CpuSensorSubtitle}" HorizontalAlignment="Right" VerticalAlignment="Center"
                                Foreground="{StaticResource MutedBrush}" FontSize="10" TextWrapping="Wrap" MaxWidth="390" />
                 </Grid>
 
@@ -692,14 +854,233 @@
                             <TextBlock Text="Reported package power; unavailable when not exposed" FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
+                </UniformGrid>
+
+                <UniformGrid Style="{StaticResource DashboardOnlyVisibility}" Columns="2" Margin="0,0,0,18">
                     <Border Style="{StaticResource MetricCard}">
                         <StackPanel>
-                            <TextBlock Text="FAN SPEED" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
-                            <TextBlock Text="{Binding FanSpeedValue}" FontSize="19" FontWeight="SemiBold" Margin="0,16,0,13" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding FanSpeedDetail}" FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                            <DockPanel>
+                                <Border DockPanel.Dock="Right" Background="#202B37" CornerRadius="8" Padding="7,3">
+                                    <TextBlock Text="{Binding FanControl.ModeBadge}" FontSize="8" Foreground="{StaticResource AccentBrush}" />
+                                </Border>
+                                <TextBlock Text="CPU FAN" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding CpuFanRpmValue}" FontSize="28" FontWeight="SemiBold" Margin="0,12,0,8" />
+                            <ProgressBar Style="{StaticResource MetricProgress}" Maximum="100" Value="{Binding CpuFanDutyPercent, Mode=OneWay}" />
+                            <TextBlock Text="{Binding CpuFanDutyValue}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource MetricCard}">
+                        <StackPanel>
+                            <DockPanel>
+                                <Border DockPanel.Dock="Right" Background="#202B37" CornerRadius="8" Padding="7,3">
+                                    <TextBlock Text="{Binding FanControl.ModeBadge}" FontSize="8" Foreground="{StaticResource AccentBrush}" />
+                                </Border>
+                                <TextBlock Text="GPU FAN" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding GpuFanRpmValue}" FontSize="28" FontWeight="SemiBold" Margin="0,12,0,8" />
+                            <ProgressBar Style="{StaticResource MetricProgress}" Maximum="100" Value="{Binding GpuFanDutyPercent, Mode=OneWay}" />
+                            <TextBlock Text="{Binding GpuFanDutyValue}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" />
                         </StackPanel>
                     </Border>
                 </UniformGrid>
+
+                <Border Style="{StaticResource MonitoringOnlyVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="16" Padding="18" Margin="0,0,0,18">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="THERMAL / FANS · CLV0001" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                <TextBlock Text="Read-only telemetry; fan writes require an explicit per-session unlock." FontSize="11" Foreground="{StaticResource MutedBrush}" Margin="0,5,0,0" />
+                            </StackPanel>
+                        </Grid>
+                        <UniformGrid Columns="2">
+                            <Border Style="{StaticResource MetricCard}">
+                                <StackPanel>
+                                    <TextBlock Text="CPU FAN · RPM" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Text="{Binding CpuFanRpmValue}" FontSize="25" FontWeight="SemiBold" Margin="0,10,0,8" />
+                                    <Canvas Width="360" Height="52" ClipToBounds="True">
+                                        <Polyline Points="{Binding CpuFanRpmSparkline.Points}" Stroke="{StaticResource AccentBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                    </Canvas>
+                                    <TextBlock Text="Duty" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,4" />
+                                    <ProgressBar Style="{StaticResource MetricProgress}" Maximum="100" Value="{Binding CpuFanDutyPercent, Mode=OneWay}" />
+                                    <TextBlock Text="{Binding CpuFanDutyValue}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource MetricCard}">
+                                <StackPanel>
+                                    <TextBlock Text="GPU FAN · RPM" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Text="{Binding GpuFanRpmValue}" FontSize="25" FontWeight="SemiBold" Margin="0,10,0,8" />
+                                    <Canvas Width="360" Height="52" ClipToBounds="True">
+                                        <Polyline Points="{Binding GpuFanRpmSparkline.Points}" Stroke="{StaticResource AccentBrush}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                    </Canvas>
+                                    <TextBlock Text="Duty" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,4" />
+                                    <ProgressBar Style="{StaticResource MetricProgress}" Maximum="100" Value="{Binding GpuFanDutyPercent, Mode=OneWay}" />
+                                    <TextBlock Text="{Binding GpuFanDutyValue}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+                        <UniformGrid Columns="2" Margin="0,12,0,0">
+                            <StackPanel>
+                                <TextBlock Text="CPU EC TEMPERATURE" FontSize="9" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="{Binding CpuTemperatureValue}" FontSize="14" Margin="0,4,0,0" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="GPU EC THERMAL-IC" FontSize="9" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="{Binding GpuEcTemperatureValue}" FontSize="14" Margin="0,4,0,0" />
+                            </StackPanel>
+                        </UniformGrid>
+                        <Border Background="#101720" BorderBrush="#2A3948" BorderThickness="1"
+                                CornerRadius="12" Padding="15" Margin="0,14,0,0">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="CONTROLLED FAN MODES" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding FanControl.StatusMessage}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,12,0" />
+                                    </StackPanel>
+                                    <CheckBox Grid.Column="1" Content="Unlock Fan Control" IsChecked="{Binding FanControl.IsUnlocked, Mode=TwoWay}"
+                                              IsEnabled="{Binding FanControl.IsAvailable}" Foreground="{StaticResource TextBrush}"
+                                              VerticalAlignment="Center" Margin="10,0,14,0" />
+                                    <Button Grid.Column="2" Content="Restore Automatic" Style="{StaticResource DiagnosticActionButton}"
+                                            Command="{Binding FanControl.RestoreAutomaticCommand}"
+                                            IsEnabled="{Binding FanControl.CanRestoreAutomatic}" Padding="12,7" />
+                                </Grid>
+                                <CheckBox Content="Auto-revert to Automatic on exit" IsChecked="{Binding FanControl.AutoRevertOnExit, Mode=TwoWay}"
+                                          IsEnabled="{Binding FanControl.IsAvailable}" Foreground="{StaticResource TextBrush}" Margin="0,12,0,0" />
+                                <TextBlock Text="{Binding FanControl.AutoRevertDescription}" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                                <TextBlock Text="{Binding FanControl.FactoryTableSummary}" FontSize="9" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                <UniformGrid Columns="3" Margin="0,2,0,0">
+                                    <Button Tag="{x:Static models:Clv0001FanMode.Automatic}" Content="Automatic"
+                                            Style="{StaticResource FanModeButton}" Command="{Binding FanControl.AutomaticModeCommand}"
+                                            IsEnabled="{Binding FanControl.CanControl}" />
+                                    <Button Tag="{x:Static models:Clv0001FanMode.Maximum}" Content="Maximum"
+                                            Style="{StaticResource FanModeButton}" Command="{Binding FanControl.MaximumModeCommand}"
+                                            IsEnabled="{Binding FanControl.CanControl}" />
+                                    <Button Tag="{x:Static models:Clv0001FanMode.Custom}" Content="Custom"
+                                            Style="{StaticResource FanModeButton}" Command="{Binding FanControl.CustomModeCommand}"
+                                            IsEnabled="{Binding FanControl.CanControl}" />
+                                </UniformGrid>
+                                <Border Visibility="{Binding FanControl.AutomaticIncrementVisibility}" Background="{StaticResource SurfaceAltBrush}"
+                                        CornerRadius="9" Padding="12" Margin="0,12,0,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="AUTOMATIC INCREMENT · APPLY TO COMMIT" FontSize="9" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                                            <Slider Style="{StaticResource CurveSlider}" Minimum="0" Maximum="100"
+                                                    TickFrequency="5" IsSnapToTickEnabled="True"
+                                                    Value="{Binding FanControl.IncrementPercent, Mode=TwoWay}" Margin="0,8,8,0" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal">
+                                            <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
+                                                <TextBlock Text="{Binding FanControl.TargetIncrementLabel}" FontSize="10" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding FanControl.AppliedIncrementLabel}" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" />
+                                            </StackPanel>
+                                            <Button Content="Apply" Style="{StaticResource DiagnosticActionButton}"
+                                                    Command="{Binding FanControl.ApplyIncrementCommand}"
+                                                    IsEnabled="{Binding FanControl.CanApplyIncrement}" Padding="10,6" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                                <Border Visibility="{Binding FanControl.CustomEditorVisibility}" Background="{StaticResource SurfaceAltBrush}"
+                                        CornerRadius="9" Padding="12" Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="CUSTOM CURVE EDITOR · T1/D1 AND T2/D2" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="{Binding FanControl.CurveValidationMessage}" FontSize="9" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,5,0,8" />
+                                        <UniformGrid Columns="2">
+                                            <Border Background="#101720" CornerRadius="8" Padding="10" Margin="0,0,8,8">
+                                                <StackPanel>
+                                                    <TextBlock Text="CPU FAN CURVE" FontSize="9" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                                                    <Canvas Width="240" Height="100" ClipToBounds="True" Margin="0,8">
+                                                        <Polyline Points="{Binding FanControl.CpuCurvePoints}" Stroke="{StaticResource AccentBrush}" StrokeThickness="2" />
+                                                        <Ellipse Width="9" Height="9" Fill="#F2B84B" Canvas.Left="{Binding FanControl.CpuMarkerX}" Canvas.Top="{Binding FanControl.CpuMarkerY}" Visibility="{Binding FanControl.CpuMarkerVisibility}" />
+                                                    </Canvas>
+                                                    <DockPanel Margin="0,0,0,6">
+                                                        <TextBlock Text="{Binding FanControl.CpuMarkerCaption}" DockPanel.Dock="Right" FontSize="8" Foreground="#F2B84B" />
+                                                        <TextBlock Text="X: 45°C → 100°C · Y: 28% → 100%" FontSize="8" Foreground="{StaticResource MutedBrush}" />
+                                                    </DockPanel>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="96" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="48" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                                        </Grid.RowDefinitions>
+                                                        <TextBlock Grid.Row="0" Text="Point 1 Temp" FontSize="9" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,5" />
+                                                        <Slider Grid.Row="0" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="50" Maximum="85" SmallChange="1" LargeChange="5" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding FanControl.CpuT1, Mode=TwoWay}" />
+                                                        <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding FanControl.CpuT1, StringFormat={}{0} °C}" FontSize="8" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,5" />
+                                                        <TextBlock Grid.Row="1" Text="Point 1 Duty" FontSize="9" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,5" />
+                                                        <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="25" Maximum="100" SmallChange="1" LargeChange="5" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding FanControl.CpuD1, Mode=TwoWay}" />
+                                                        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding FanControl.CpuD1, StringFormat={}{0}%}" FontSize="8" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,5" />
+                                                        <TextBlock Grid.Row="2" Text="Point 2 Temp" FontSize="9" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,5" />
+                                                        <Slider Grid.Row="2" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="55" Maximum="90" SmallChange="1" LargeChange="5" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding FanControl.CpuT2, Mode=TwoWay}" />
+                                                        <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding FanControl.CpuT2, StringFormat={}{0} °C}" FontSize="8" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,5" />
+                                                        <TextBlock Grid.Row="3" Text="Point 2 Duty" FontSize="9" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                                        <Slider Grid.Row="3" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="40" Maximum="100" SmallChange="1" LargeChange="5" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding FanControl.CpuD2, Mode=TwoWay}" />
+                                                        <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding FanControl.CpuD2, StringFormat={}{0}%}" FontSize="8" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Background="#101720" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                                                <StackPanel>
+                                                    <TextBlock Text="GPU FAN CURVE" FontSize="9" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                                                    <Canvas Width="240" Height="100" ClipToBounds="True" Margin="0,8">
+                                                        <Polyline Points="{Binding FanControl.GpuCurvePoints}" Stroke="{StaticResource AccentBrush}" StrokeThickness="2" />
+                                                        <Ellipse Width="9" Height="9" Fill="#F2B84B" Canvas.Left="{Binding FanControl.GpuMarkerX}" Canvas.Top="{Binding FanControl.GpuMarkerY}" Visibility="{Binding FanControl.GpuMarkerVisibility}" />
+                                                    </Canvas>
+                                                    <DockPanel Margin="0,0,0,6">
+                                                        <TextBlock Text="{Binding FanControl.GpuMarkerCaption}" DockPanel.Dock="Right" FontSize="8" Foreground="#F2B84B" />
+                                                        <TextBlock Text="X: 45°C → 100°C · Y: 28% → 100%" FontSize="8" Foreground="{StaticResource MutedBrush}" />
+                                                    </DockPanel>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="96" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="48" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                                            <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                                        </Grid.RowDefinitions>
+                                                        <TextBlock Grid.Row="0" Text="Point 1 Temp" FontSize="9" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,5" />
+                                                        <Slider Grid.Row="0" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="50" Maximum="85" SmallChange="1" LargeChange="5" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding FanControl.GpuT1, Mode=TwoWay}" />
+                                                        <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding FanControl.GpuT1, StringFormat={}{0} °C}" FontSize="8" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,5" />
+                                                        <TextBlock Grid.Row="1" Text="Point 1 Duty" FontSize="9" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,5" />
+                                                        <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="25" Maximum="100" SmallChange="1" LargeChange="5" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding FanControl.GpuD1, Mode=TwoWay}" />
+                                                        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding FanControl.GpuD1, StringFormat={}{0}%}" FontSize="8" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,5" />
+                                                        <TextBlock Grid.Row="2" Text="Point 2 Temp" FontSize="9" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,0,5" />
+                                                        <Slider Grid.Row="2" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="55" Maximum="90" SmallChange="1" LargeChange="5" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding FanControl.GpuT2, Mode=TwoWay}" />
+                                                        <TextBlock Grid.Row="2" Grid.Column="2" Text="{Binding FanControl.GpuT2, StringFormat={}{0} °C}" FontSize="8" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,5" />
+                                                        <TextBlock Grid.Row="3" Text="Point 2 Duty" FontSize="9" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                                        <Slider Grid.Row="3" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="40" Maximum="100" SmallChange="1" LargeChange="5" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding FanControl.GpuD2, Mode=TwoWay}" />
+                                                        <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding FanControl.GpuD2, StringFormat={}{0}%}" FontSize="8" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Border>
+                                        </UniformGrid>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="Apply Custom Curve" Style="{StaticResource DiagnosticActionButton}"
+                                                    Command="{Binding FanControl.ApplyCustomCurvesCommand}" IsEnabled="{Binding FanControl.CanApplyCustomCurve}"
+                                                    Padding="12,7" Margin="0,2,8,0" />
+                                            <Button Content="Reset to Factory Curve" Style="{StaticResource DiagnosticActionButton}"
+                                                    Command="{Binding FanControl.ResetFactoryCurveCommand}" IsEnabled="{Binding FanControl.CanControl}"
+                                                    Padding="12,7" Margin="0,2,8,0" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
 
                 <Border Style="{StaticResource DashboardOnlyVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="18" Padding="22" Margin="0,0,16,0">
                     <Grid>
@@ -709,12 +1090,12 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel>
                             <TextBlock Text="HARDWARE CONTROL" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
-                            <TextBlock Text="Controls are being mapped to your exact G6 hardware." FontSize="15" FontWeight="SemiBold" Margin="0,8,0,5" />
-                            <TextBlock Text="Fan, thermal, EC and power-profile writes remain disabled until the device interface is verified." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" MaxWidth="650" />
+                            <TextBlock Text="Verified read-only CLV0001 telemetry is available." FontSize="15" FontWeight="SemiBold" Margin="0,8,0,5" />
+                            <TextBlock Text="CLV0001 fan control is opt-in, session-unlocked, audited, and auto-reverted by default. All other OEM hardware writes remain blocked." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" MaxWidth="650" />
                             <TextBlock Text="{Binding CapabilitySummary}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="650" />
                         </StackPanel>
-                        <Border Grid.Column="1" Background="#27351F" CornerRadius="10" Padding="12,8" VerticalAlignment="Center" Margin="20,0,0,0">
-                            <TextBlock Text="{Binding SafetyModeLabel}" Foreground="{StaticResource AccentBrush}" FontSize="10" FontWeight="Bold" />
+                        <Border Grid.Column="1" Style="{StaticResource SafetyModeBadgeStyle}" CornerRadius="10" Padding="12,8" VerticalAlignment="Center" Margin="20,0,0,0">
+                            <TextBlock Text="{Binding SafetyModeLabel}" Style="{StaticResource SafetyModeLabelStyle}" FontSize="10" FontWeight="Bold" />
                         </Border>
                     </Grid>
                 </Border>
@@ -722,8 +1103,8 @@
                 <Border Style="{StaticResource WorkspacePageVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="18" Padding="22" Margin="0,0,16,0">
                     <StackPanel>
                         <TextBlock Text="PERFORMANCE STATUS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
-                        <TextBlock Text="OS-native controls" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5" />
-                        <TextBlock Text="Display and Windows power-plan changes use documented OS APIs. Display changes require confirmation and automatically revert after 15 seconds; OEM hardware controls remain blocked." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,16" />
+                        <TextBlock Text="Performance and control capabilities" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5" />
+                        <TextBlock Text="Display and Windows power-plan changes use documented OS APIs. CLV0001 fan control is a separate opt-in, volatile path; all other OEM hardware controls remain blocked." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,16" />
                         <UniformGrid Columns="2" Margin="0,0,0,8">
                             <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="12" Padding="14" Margin="0,0,12,12">
                                 <StackPanel>
@@ -798,7 +1179,7 @@
                                            Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,5,0,0" />
                             </StackPanel>
                         </Border>
-                        <TextBlock Text="OEM HARDWARE CONTROLS · BLOCKED IN SAFE MODE" FontSize="10"
+                        <TextBlock Text="OPT-IN FAN CONTROL · OTHER OEM HARDWARE CONTROLS BLOCKED" FontSize="10"
                                    FontWeight="Bold" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,8" />
                         <ItemsControl ItemsSource="{Binding OemHardwareControls}" ItemTemplate="{StaticResource CapabilityStatusCard}">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -892,8 +1273,8 @@
                 <Border Style="{StaticResource DiagnosticsPageVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="18" Padding="22" Margin="0,0,16,0">
                     <StackPanel>
                         <TextBlock Text="DIAGNOSTICS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
-                        <TextBlock Text="Read-only diagnostics hub" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5" />
-                        <TextBlock Text="Provider discovery and local logs only. No device handles, OEM DLLs, WMI methods, or hardware writes are used." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
+                        <TextBlock Text="Diagnostics hub" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,5" />
+                        <TextBlock Text="Provider status and local logs. CLV0001 uses pure Win32 transport; fan writes are isolated, allowlisted, audited, and locked by default." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
                             <Button Content="Copy Diagnostic Summary" Style="{StaticResource DiagnosticActionButton}" Command="{Binding CopyDiagnosticSummaryCommand}" Padding="12,7" Margin="0,0,10,0" />
                             <Button Content="Open Logs Folder" Style="{StaticResource DiagnosticActionButton}" Command="{Binding OpenLogsFolderCommand}" Padding="12,7" />
@@ -901,9 +1282,24 @@
                         <TextBlock Text="{Binding DiagnosticActionStatus}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
                         <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="10" Padding="14" Margin="0,0,0,14">
                             <StackPanel>
-                                <TextBlock Text="CLV0001 DEVICE-INTERFACE DISCOVERY" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                <TextBlock Text="CLV0001 READ-ONLY TELEMETRY" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                <TextBlock Text="{Binding Clv0001TelemetryStatus}" FontSize="15" FontWeight="SemiBold" Margin="0,7,0,3" />
+                                <TextBlock Text="{Binding Clv0001TelemetryDetail}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                <TextBlock Text="WMI ACPI thermal zones: Static stub (TZ0__0 excluded from live CPU temp)." FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                <TextBlock Text="{Binding Clv0001LiveSummary}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                                <TextBlock Text="CLV0001 DEVICE-INTERFACE DISCOVERY" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,9,0,0" />
                                 <TextBlock Text="{Binding OemBridgeValue}" FontSize="15" FontWeight="SemiBold" Margin="0,7,0,3" />
                                 <TextBlock Text="{Binding OemBridgeDetail}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="10" Padding="14" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock Text="CLV0001 FAN CONTROL" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                <TextBlock Text="{Binding FanControl.DiagnosticStatus}" FontSize="15" FontWeight="SemiBold" Margin="0,7,0,3" />
+                                <TextBlock Text="{Binding FanControl.StatusMessage}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding FanControl.FactoryTableSummary}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,7,0,0" />
+                                <TextBlock Text="RECENT CONTROL-AUDIT.LOG ENTRIES" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,10,0,0" />
+                                <TextBlock Text="{Binding FanControl.AuditEntries}" FontSize="9" FontFamily="Consolas" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,5,0,0" />
                             </StackPanel>
                         </Border>
                         <TextBlock Text="DRIVER-INVENTORY FINDINGS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />

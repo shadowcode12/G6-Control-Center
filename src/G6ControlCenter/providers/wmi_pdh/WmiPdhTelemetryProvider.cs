@@ -82,8 +82,8 @@ public sealed class WmiPdhTelemetryProvider(IWmiQueryExecutor wmi, IPdhPerforman
             }
 
             var capability = rows.Count == 0
-                ? new ProviderCapability("wmi.thermal", "WMI ACPI thermal zones", ProviderAvailability.Unavailable, "No ACPI thermal-zone instances were reported.")
-                : new ProviderCapability("wmi.thermal", "WMI ACPI thermal zones", ProviderAvailability.Available, "Read-only MSAcpi_ThermalZoneTemperature instances.");
+                ? new ProviderCapability("wmi.thermal", "WMI ACPI thermal zones", ProviderAvailability.Unavailable, "Static stub (TZ0__0 excluded from live CPU temp); no ACPI thermal-zone instances were reported.")
+                : new ProviderCapability("wmi.thermal", "WMI ACPI thermal zones", ProviderAvailability.Available, "Static stub (TZ0__0 excluded from live CPU temp). WMI values are diagnostics only.");
             return (capability, zones);
         }
         catch (WmiQueryException ex)

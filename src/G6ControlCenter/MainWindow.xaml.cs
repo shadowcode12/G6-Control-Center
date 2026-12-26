@@ -11,6 +11,8 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _viewModel = new();
     private readonly WorkspaceScrollResetHandler _scrollResetHandler;
+    private bool _shutdownOperationsRunning;
+    private bool _shutdownOperationsCompleted;
 
     public MainWindow()
     {
@@ -25,10 +27,30 @@ public partial class MainWindow : Window
 
     private void Window_Loaded(object sender, RoutedEventArgs e) => _viewModel.Start();
 
-    private void Window_Closing(object? sender, CancelEventArgs e)
+    private async void Window_Closing(object? sender, CancelEventArgs e)
     {
+        if (_shutdownOperationsCompleted)
+            return;
+
+        e.Cancel = true;
+        if (_shutdownOperationsRunning)
+            return;
+
+        _shutdownOperationsRunning = true;
+        if (!await _viewModel.AutoRevertFanControlOnShutdownAsync())
+        {
+            _shutdownOperationsRunning = false;
+            return;
+        }
+
         if (!_viewModel.OsControls.RevertPendingDisplayOnShutdown())
-            e.Cancel = true;
+        {
+            _shutdownOperationsRunning = false;
+            return;
+        }
+
+        _shutdownOperationsCompleted = true;
+        Close();
     }
 
     private void Window_Closed(object? sender, EventArgs e)

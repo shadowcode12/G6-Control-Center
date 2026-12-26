@@ -16,6 +16,13 @@ public sealed record GpuSnapshot(
     string DriverVersion,
     string StatusMessage)
 {
+    public double? HotSpotTempC { get; init; }
+    public double? MemoryJunctionTempC { get; init; }
+    public double? CoreClockMHz => GraphicsClockMHz;
+    public double? VramUsedMB => MemoryUsedMiB * 1.048576;
+    public double? VramTotalMB => MemoryTotalMiB * 1.048576;
+    public double? PackagePowerW => PowerWatts;
+
     public static GpuSnapshot Unavailable(string message) =>
         new(
             IsAvailable: false,

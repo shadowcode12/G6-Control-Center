@@ -39,7 +39,7 @@ public sealed class InsydeBridgeDiscoveryService
                 paths.Length > 0,
                 paths.Length,
                 paths.Length > 0
-                    ? $"CLV0001 · {paths.Length} published device interface(s) · discovery only"
+                    ? $"CLV0001 · {paths.Length} published device interface(s) · read-only telemetry + opt-in fan control"
                     : "No present CLV0001 path was returned for this interface GUID.");
         }
         catch (DllNotFoundException)

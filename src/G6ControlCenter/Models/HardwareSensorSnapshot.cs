@@ -18,6 +18,19 @@ public sealed record HardwareSensorSnapshot(
     string StatusMessage,
     string DiagnosticPath)
 {
+    public double? NvidiaHotSpotTempC { get; init; }
+    public double? NvidiaMemoryJunctionTempC { get; init; }
+    public IntelGpuSensorSnapshot IntelGpu { get; init; } = IntelGpuSensorSnapshot.Unavailable;
+
     public static HardwareSensorSnapshot Unavailable(string message) =>
         new(null, "Not exposed", null, null, Array.Empty<FanSensorReading>(), message, string.Empty);
+}
+
+public sealed record IntelGpuSensorSnapshot(
+    double? CoreClockMHz,
+    double? D3d3DLoadPercent,
+    double? D3dVideoDecodeLoadPercent,
+    double? SharedMemoryUsedMB)
+{
+    public static IntelGpuSensorSnapshot Unavailable { get; } = new(null, null, null, null);
 }

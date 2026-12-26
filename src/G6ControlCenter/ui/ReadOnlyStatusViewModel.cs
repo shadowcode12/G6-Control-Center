@@ -20,9 +20,13 @@ public sealed class ReadOnlyStatusViewModel : ObservableObject, IDisposable
     private readonly IOemBridgeProvider[] _oemProviders =
     [
         new InsydeDchuProvider(),
-        new GetProductDllProvider(),
-        new AcpiBridgeProvider()
+        new GetProductDllProvider()
     ];
+    private ProviderCapability _clv0001Telemetry = new(
+        "oem.clv0001-readonly-telemetry",
+        "CLV0001 Read-Only Telemetry",
+        ProviderAvailability.Unavailable,
+        "Unavailable");
     private CancellationTokenSource? _cancellation;
     private string _cpuMaximumClockSpeed = "Waiting for WMI…";
     private string _processorPerformance = "Waiting for PDH…";
@@ -46,7 +50,20 @@ public sealed class ReadOnlyStatusViewModel : ObservableObject, IDisposable
     public string PrimaryDisplayDetail { get => _primaryDisplayDetail; private set => SetProperty(ref _primaryDisplayDetail, value); }
     public string ProcessorPerformanceNote => "Raw PDH percentage relative to nominal performance; it can exceed 100% under turbo. Zero or missing values display as N/A.";
     public IReadOnlyList<ProviderCapability> Providers { get => _providers; private set => SetProperty(ref _providers, value); }
-    public string SafetyBadge => "READ-ONLY / UNVERIFIED IOCTLs";
+    public string SafetyBadge => "READ-ONLY · WHITELISTED CLV0001 TELEMETRY";
+
+    public void SetClv0001TelemetryState(ProviderAvailability availability, string detail)
+    {
+        _clv0001Telemetry = new ProviderCapability(
+            "oem.clv0001-readonly-telemetry",
+            "CLV0001 Read-Only Telemetry",
+            availability,
+            detail);
+        Providers = Providers
+            .Where(provider => provider.Id != _clv0001Telemetry.Id)
+            .Append(_clv0001Telemetry)
+            .ToArray();
+    }
 
     public void Start()
     {
@@ -67,6 +84,7 @@ public sealed class ReadOnlyStatusViewModel : ObservableObject, IDisposable
                 var osSnapshot = await Task.Run(_osTelemetry.Read, cancellationToken);
                 var providers = snapshot.Providers
                     .Concat(_oemProviders.Select(provider => provider.ReadStatus()))
+                    .Append(_clv0001Telemetry)
                     .Append(new ProviderCapability(
                         "windows.active-power-plan",
                         "Active power plan",

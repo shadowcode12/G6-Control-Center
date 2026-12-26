@@ -101,6 +101,13 @@ public sealed class LibreHardwareSensorService : IDisposable
             var cpuClockMHz = HardwareSensorFilter.ComputeAverageCpuCoreClockMHz(cpuSensors);
             var preferredPower = HardwareSensorFilter.SelectPreferredCpuPackagePower(cpuSensors);
             var fans = HardwareSensorFilter.SelectFanReadings(allSensors).ToArray();
+            var nvidiaSensors = GetGpuSensors(hardware, "GpuNvidia");
+            var intelSensors = GetGpuSensors(hardware, "GpuIntel");
+            var intelGpu = new IntelGpuSensorSnapshot(
+                CoreClockMHz: SelectSensorValue(intelSensors, "Clock", "Core", "GPU"),
+                D3d3DLoadPercent: SelectSensorValue(intelSensors, "Load", "3D", "D3D"),
+                D3dVideoDecodeLoadPercent: SelectSensorValue(intelSensors, "Load", "Video Decode", "Decode"),
+                SharedMemoryUsedMB: SelectIntelSharedMemoryUsedMb(intelSensors));
 
             var diagnosticPath = _diagnosticWritten
                 ? DiagnosticPath
@@ -126,8 +133,52 @@ public sealed class LibreHardwareSensorService : IDisposable
                 CpuPackagePowerW: preferredPower?.Value,
                 Fans: fans,
                 StatusMessage: status,
-                DiagnosticPath: diagnosticPath);
+                DiagnosticPath: diagnosticPath)
+            {
+                NvidiaHotSpotTempC = SelectSensorValue(nvidiaSensors, "Temperature", "Hot Spot", "Hotspot"),
+                NvidiaMemoryJunctionTempC = SelectSensorValue(nvidiaSensors, "Temperature", "Memory Junction"),
+                IntelGpu = intelGpu
+            };
         }
+    }
+
+    private static HardwareSensorFilter.SensorObservation[] GetGpuSensors(
+        IEnumerable<IHardware> hardware,
+        string hardwareType) =>
+        hardware
+            .Where(device => device.HardwareType.ToString().Contains(hardwareType, StringComparison.OrdinalIgnoreCase))
+            .SelectMany(device => device.Sensors.Select(sensor => new HardwareSensorFilter.SensorObservation(
+                device.Name,
+                sensor.Name,
+                sensor.SensorType.ToString(),
+                HardwareSensorFilter.NormalizeFiniteValue(sensor.Value))))
+            .ToArray();
+
+    private static double? SelectSensorValue(
+        IEnumerable<HardwareSensorFilter.SensorObservation> sensors,
+        string sensorType,
+        params string[] nameParts) =>
+        sensors.FirstOrDefault(sensor =>
+                sensor.SensorType.Equals(sensorType, StringComparison.OrdinalIgnoreCase) &&
+                nameParts.Any(part => sensor.SensorName.Contains(part, StringComparison.OrdinalIgnoreCase)) &&
+                sensor.Value is double value && double.IsFinite(value))
+            ?.Value;
+
+    private static double? SelectIntelSharedMemoryUsedMb(
+        IEnumerable<HardwareSensorFilter.SensorObservation> sensors)
+    {
+        var observation = sensors.FirstOrDefault(sensor =>
+            (sensor.SensorType is "Data" or "SmallData") &&
+            sensor.SensorName.Contains("Shared", StringComparison.OrdinalIgnoreCase) &&
+            sensor.SensorName.Contains("Used", StringComparison.OrdinalIgnoreCase) &&
+            sensor.Value is double value && double.IsFinite(value) && value >= 0);
+
+        if (observation?.Value is not double used)
+            return null;
+
+        return observation.SensorType.Equals("Data", StringComparison.OrdinalIgnoreCase)
+            ? used * 1024
+            : used;
     }
 
     private static string WriteOpenFailureReport(string error)

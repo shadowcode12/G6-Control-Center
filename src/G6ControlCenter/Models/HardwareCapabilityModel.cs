@@ -5,8 +5,8 @@ namespace G6ControlCenter.Models;
 /// </summary>
 public static class AppVersionInfo
 {
-    public const string Version = "0.7.0";
-    public const string Milestone = "OS-Native Controls & Audit Log";
+    public const string Version = "0.9.2";
+    public const string Milestone = "Controlled CLV0001 Fan Control";
     public const string DisplayVersion = $"v{Version}";
     public const string BuildLabel = $"v{Version} · {Milestone}";
 }
@@ -16,6 +16,7 @@ public enum CapabilityAccess
     ReadOnly,
     DiscoveryOnly,
     OsNativeReversible,
+    OptInHardwareControl,
     Disabled
 }
 
@@ -28,7 +29,7 @@ public enum CapabilityStatus
 }
 
 /// <summary>
-/// Describes telemetry, discovery, reversible OS-native controls, and blocked hardware controls.
+/// Describes telemetry, discovery, reversible OS-native controls, and isolated opt-in fan control.
 /// </summary>
 public sealed record HardwareCapability(
     string Id,
@@ -36,21 +37,31 @@ public sealed record HardwareCapability(
     CapabilityAccess Access,
     CapabilityStatus Status,
     string Source,
-    string Detail)
+    string Detail,
+    bool IsArmed = false)
 {
     public bool IsWriteEnabled =>
-        Access == CapabilityAccess.OsNativeReversible && Status == CapabilityStatus.Available;
+        (Access == CapabilityAccess.OsNativeReversible && Status == CapabilityStatus.Available) ||
+        (Access == CapabilityAccess.OptInHardwareControl && Status == CapabilityStatus.Available && IsArmed);
+    public string StatusLabel => Id == "control.fan-curves"
+        ? Status switch
+        {
+            CapabilityStatus.Available when IsArmed => "Opt-In · Armed",
+            CapabilityStatus.Available => "Opt-In · Locked",
+            _ => "Unavailable"
+        }
+        : Status.ToString();
     public string AccessLabel => Access switch
     {
         CapabilityAccess.OsNativeReversible => "OS-native · reversible",
+        CapabilityAccess.OptInHardwareControl => "Opt-In · CLV0001",
         CapabilityAccess.Disabled => "Blocked · Safe Mode (hardware writes disabled)",
         _ => Access.ToString()
     };
 }
 
 /// <summary>
-/// Capability inventory separates reversible OS settings from OEM hardware writes.
-/// Hardware writes are unconditionally disabled until exact G6 KF protocols are validated.
+/// Capability inventory separates reversible OS settings and opt-in fan control from other OEM writes.
 /// </summary>
 public sealed record HardwareCapabilitySnapshot(
     IReadOnlyList<HardwareCapability> Capabilities,
@@ -58,6 +69,8 @@ public sealed record HardwareCapabilitySnapshot(
     string SafetyModeLabel)
 {
     public bool HardwareWritesEnabled => false;
+    public bool FanControlWritesArmed => Capabilities.Any(capability =>
+        capability.Id == "control.fan-curves" && capability.IsWriteEnabled);
 
     public int ReadOnlyCount => Capabilities.Count(c =>
         c.Access is CapabilityAccess.ReadOnly or CapabilityAccess.DiscoveryOnly);
@@ -67,17 +80,23 @@ public sealed record HardwareCapabilitySnapshot(
 
     public int DisabledWriteCount => Capabilities.Count(c =>
         c.Access == CapabilityAccess.Disabled);
+    public int OptInControlCount => Capabilities.Count(c =>
+        c.Access == CapabilityAccess.OptInHardwareControl);
 
     public string Summary =>
-        $"{ReadOnlyCount} read-only/discovery · {ReversibleControlCount} OS-native reversible · {DisabledWriteCount} hardware controls disabled";
+        $"{ReadOnlyCount} read-only/discovery · {ReversibleControlCount} OS-native reversible · " +
+        $"{OptInControlCount} opt-in fan control · {DisabledWriteCount} other hardware controls disabled";
 
     public static HardwareCapabilitySnapshot Create(
         bool isClv0001Published = false,
+        bool isClv0001TelemetryAvailable = false,
         bool isNvidiaAvailable = false,
         bool isCpuTempAvailable = false,
         bool isCpuPackagePowerAvailable = false,
         bool isFanRpmAvailable = false,
-        bool isBatteryTelemetryAvailable = false)
+        bool isBatteryTelemetryAvailable = false,
+        bool isFanControlAvailable = false,
+        bool isFanControlUnlocked = false)
     {
         var capabilities = new HardwareCapability[]
         {
@@ -122,11 +141,15 @@ public sealed record HardwareCapabilitySnapshot(
                 Id: "cpu.temperature",
                 Name: "CPU temperature",
                 Access: CapabilityAccess.ReadOnly,
-                Status: isCpuTempAvailable ? CapabilityStatus.Available : CapabilityStatus.Unavailable,
-                Source: "LibreHardwareMonitorLib 0.9.6",
+                Status: isClv0001TelemetryAvailable || isCpuTempAvailable
+                    ? CapabilityStatus.Available
+                    : CapabilityStatus.Unavailable,
+                Source: isClv0001TelemetryAvailable
+                    ? "CLV0001 read-only EC telemetry"
+                    : "LibreHardwareMonitorLib 0.9.6 fallback",
                 Detail: isCpuTempAvailable
-                    ? "CPU temperature exposed by current sensor provider."
-                    : "Not exposed by the current sensor provider."),
+                    ? "CLV0001 EC temperature has priority; LibreHardwareMonitor CPU Package is the fallback."
+                    : "Not exposed by CLV0001 or LibreHardwareMonitor; WMI TZ0__0 is excluded."),
             new(
                 Id: "cpu.package-power",
                 Name: "CPU package power",
@@ -140,11 +163,15 @@ public sealed record HardwareCapabilitySnapshot(
                 Id: "cooling.fan-rpm",
                 Name: "Fan RPM sensors",
                 Access: CapabilityAccess.ReadOnly,
-                Status: isFanRpmAvailable ? CapabilityStatus.Available : CapabilityStatus.Unavailable,
-                Source: "LibreHardwareMonitorLib 0.9.6",
+                Status: isClv0001TelemetryAvailable || isFanRpmAvailable
+                    ? CapabilityStatus.Available
+                    : CapabilityStatus.Unavailable,
+                Source: isClv0001TelemetryAvailable
+                    ? "CLV0001 read-only CPU/GPU fan tach"
+                    : "LibreHardwareMonitorLib 0.9.6 fallback",
                 Detail: isFanRpmAvailable
-                    ? "Controller-exposed fan tachometer readings."
-                    : "Not exposed by the current controller interface."),
+                    ? "Read-only CPU/GPU tachometer and duty readings, with controller-exposed fan sensors as fallback."
+                    : "Not exposed by CLV0001 or the current controller interface."),
             new(
                 Id: "oem.clv0001-discovery",
                 Name: "CLV0001 Insyde bridge discovery",
@@ -152,15 +179,29 @@ public sealed record HardwareCapabilitySnapshot(
                 Status: isClv0001Published ? CapabilityStatus.Available : CapabilityStatus.Unavailable,
                 Source: "Windows Configuration Manager (cfgmgr32.dll)",
                 Detail: isClv0001Published
-                    ? "Published device-interface path detected; no CreateFile or IOCTL calls are made."
+                    ? "read-only telemetry + opt-in fan control."
                     : "Device-interface path not currently detected."),
+            new(
+                Id: "oem.clv0001-readonly-telemetry",
+                Name: "CLV0001 read-only telemetry",
+                Access: CapabilityAccess.ReadOnly,
+                Status: isClv0001TelemetryAvailable ? CapabilityStatus.Available : CapabilityStatus.Unavailable,
+                Source: "Whitelisted IOCTL 0x00322400 · _DSM function 12",
+                Detail: isClv0001TelemetryAvailable
+                    ? "Live CPU temperature and CPU/GPU fan tachometer and duty readings."
+                    : "Unavailable until the verified read-only CLV0001 interface responds."),
             new(
                 Id: "control.fan-curves",
                 Name: "Fan Curve",
-                Access: CapabilityAccess.Disabled,
-                Status: CapabilityStatus.Blocked,
-                Source: "Unvalidated OEM protocol",
-                Detail: "Blocked · Safe Mode (hardware writes disabled)."),
+                Access: CapabilityAccess.OptInHardwareControl,
+                Status: isFanControlAvailable ? CapabilityStatus.Available : CapabilityStatus.Unavailable,
+                Source: "CLV0001 allowlisted volatile fan commands",
+                Detail: !isFanControlAvailable
+                    ? "Unavailable; the CLV0001 write-capable handle is not available."
+                    : isFanControlUnlocked
+                        ? "Available (Opt-In · CLV0001); session unlocked. Changes are audited and auto-revert is enabled by default."
+                        : "Available (Opt-In · CLV0001); locked by default. Only mode, increment, and validated fan-curve commands are allowed.",
+                IsArmed: isFanControlUnlocked),
             new(
                 Id: "control.thermal-profile",
                 Name: "Thermal Profile",
@@ -214,16 +255,16 @@ public sealed record HardwareCapabilitySnapshot(
                 Detail: "Blocked · Safe Mode (hardware writes disabled); OEM DLL loading is disabled."),
             new(
                 Id: "control.oem-io",
-                Name: "CLV0001 IOCTL / WMI / EC / ACPI writes",
+                Name: "Keyboard & Non-Fan CLV0001 / EC Writes",
                 Access: CapabilityAccess.Disabled,
                 Status: CapabilityStatus.Blocked,
                 Source: "Safety boundary",
-                Detail: "Blocked: no CreateFile/IOCTL calls, no OEM DLL invocation, no WMI/EC/ACPI writes.")
+                Detail: "Blocked — Safe Mode. Keyboard RGB, hotkeys, and all non-fan OEM writes remain blocked.")
         };
 
         return new HardwareCapabilitySnapshot(
             Capabilities: capabilities,
             Version: AppVersionInfo.Version,
-            SafetyModeLabel: "SAFE MODE");
+            SafetyModeLabel: isFanControlUnlocked ? "FAN CONTROL ARMED" : "SAFE MODE · Fan Writes Locked");
     }
 }

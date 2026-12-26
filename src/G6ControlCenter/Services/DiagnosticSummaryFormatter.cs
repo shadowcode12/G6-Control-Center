@@ -4,9 +4,39 @@ namespace G6ControlCenter.Services;
 
 public static class DiagnosticSummaryFormatter
 {
+    public static string FormatClv0001LiveSummary(
+        string cpuTemperature,
+        string gpuEcTemperature,
+        string cpuFanRpm,
+        string cpuFanDuty,
+        string gpuFanRpm,
+        string gpuFanDuty) =>
+        $"CPU {cpuTemperature} · GPU EC {gpuEcTemperature} · CPU Fan {cpuFanRpm} ({cpuFanDuty}) · GPU Fan {gpuFanRpm} ({gpuFanDuty})";
+
+    public static DiagnosticSummaryData BuildDiagnosticSummary(DiagnosticSummaryData summary)
+    {
+        ArgumentNullException.ThrowIfNull(summary);
+
+        const string clvProviderName = "CLV0001 Read-Only Telemetry";
+        var providers = summary.Providers.ToArray();
+        var clvProvider = providers.LastOrDefault(provider =>
+            string.Equals(provider.Name, clvProviderName, StringComparison.Ordinal));
+        if (clvProvider is null)
+            return summary;
+
+        return summary with
+        {
+            Providers = providers
+                .Where(provider => !string.Equals(provider.Name, clvProviderName, StringComparison.Ordinal))
+                .Append(clvProvider)
+                .ToArray()
+        };
+    }
+
     public static string Format(DiagnosticSummaryData summary)
     {
         ArgumentNullException.ThrowIfNull(summary);
+        summary = BuildDiagnosticSummary(summary);
 
         var lines = new List<string>
         {

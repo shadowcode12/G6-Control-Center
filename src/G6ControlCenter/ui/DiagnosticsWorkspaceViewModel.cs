@@ -87,7 +87,7 @@ public sealed class DiagnosticsWorkspaceViewModel : ObservableObject
         }
     }
 
-    private void RefreshDriverInventory()
+    public void RefreshDriverInventory()
     {
         DriverInventoryFindings = [];
         try

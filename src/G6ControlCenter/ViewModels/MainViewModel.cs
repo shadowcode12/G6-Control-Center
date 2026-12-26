@@ -5,6 +5,8 @@ using System.Security.Principal;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
+using G6ControlCenter.Core.Capabilities;
+using G6ControlCenter.Core.Models;
 using G6ControlCenter.Infrastructure;
 using G6ControlCenter.Models;
 using G6ControlCenter.Services;
@@ -18,6 +20,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly NvidiaSmiService _nvidia = new();
     private readonly CpuPerformanceClockService _cpuClock = new();
     private readonly InsydeBridgeDiscoveryService _bridgeDiscovery = new();
+    private readonly Clv0001ReadOnlyTelemetryProvider _clv0001Telemetry = new();
+    private readonly IControlAuditLog _controlAuditLog;
     private readonly WorkspaceNavigationState _workspaceNavigation = new();
     private readonly RelayCommand _navigateWorkspaceCommand;
     private readonly RelayCommand _copyDiagnosticSummaryCommand;
@@ -25,17 +29,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ReadOnlyStatusViewModel ReadOnlyStatus { get; } = new();
     public BatteryTelemetryViewModel BatteryTelemetry { get; } = new();
     public DiagnosticsWorkspaceViewModel Diagnostics { get; } = new();
-    public OsControlViewModel OsControls { get; } = new();
+    public OsControlViewModel OsControls { get; }
+    public Clv0001FanControlViewModel FanControl { get; }
     public SparklineSeriesViewModel CpuLoadSparkline { get; } = new();
     public SparklineSeriesViewModel GpuUtilizationSparkline { get; } = new();
     public SparklineSeriesViewModel GpuTemperatureSparkline { get; } = new();
+    public SparklineSeriesViewModel CpuFanRpmSparkline { get; } = new();
+    public SparklineSeriesViewModel GpuFanRpmSparkline { get; } = new();
     public SparklineSeriesViewModel BatteryPowerRateSparkline { get; } = new();
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly DispatcherTimer _timer;
     private CancellationTokenSource? _gpuPollingCts;
     private CancellationTokenSource? _hardwarePollingCts;
+    private CancellationTokenSource? _clv0001PollingCts;
     private bool _isRunning;
-    private string _status = "Ready · read-only monitoring";
+    private string _status = "Ready · monitoring";
     private string _diagnosticActionStatus = string.Empty;
     private string _lastUpdated = "Waiting for first sample…";
     private string _cpuValue = "—";
@@ -59,6 +67,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _gpuTemperatureDetail = "Driver-reported GPU core temperature";
     private string _gpuMemoryDetail = "Dedicated video memory";
     private string _gpuPowerDetail = "Driver-reported board power";
+    private string _gpuCoreClockValue = "N/A";
+    private string _gpuMemoryClockValue = "N/A";
     private double _gpuUsage;
     private double _gpuMemoryUsage;
 
@@ -67,12 +77,27 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _cpuClockValue = "Sampling…";
     private string _cpuClockDetail = "Windows Processor Performance counter";
     private string _cpuPowerValue = "—";
-    private string _fanSpeedValue = "Detecting…";
-    private string _fanSpeedDetail = "Fan RPM is shown only when the controller exposes it.";
+    private string _cpuFanRpmValue = "Waiting…";
+    private string _cpuFanDutyValue = "N/A";
+    private double _cpuFanDutyPercent;
+    private string _gpuFanRpmValue = "Waiting…";
+    private string _gpuFanDutyValue = "N/A";
+    private double _gpuFanDutyPercent;
+    private string _gpuEcTemperatureValue = "N/A";
+    private string _gpuHotSpotTemperatureValue = "N/A";
+    private string _gpuMemoryJunctionTemperatureValue = "N/A";
+    private string _intelGpuCoreClockValue = "N/A";
+    private string _intelGpu3dLoadValue = "N/A";
+    private string _intelGpuDecodeLoadValue = "N/A";
+    private string _intelGpuSharedMemoryValue = "N/A";
     private string _hardwareSensorStatus = "Starting hardware sensor discovery…";
+    private string _cpuSensorSubtitle = "Starting hardware sensor discovery…";
+    private string _clv0001TelemetryStatus = "Unavailable";
+    private string _clv0001TelemetryDetail = "Waiting for the whitelisted telemetry response.";
     private string _oemBridgeValue = "Checking…";
     private string _oemBridgeDetail = "CLV0001 Insyde device interface";
     private bool _isClv0001Published;
+    private bool _isClv0001TelemetryAvailable;
     private bool _isNvidiaAvailable;
     private bool _isCpuTempAvailable;
     private bool _isCpuPackagePowerAvailable;
@@ -80,9 +105,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private bool _isBatteryTelemetryAvailable;
     private HardwareCapabilitySnapshot _capabilities = HardwareCapabilitySnapshot.Create();
     private string _capabilitySummary = HardwareCapabilitySnapshot.Create().Summary;
+    private double? _fallbackCpuTemperatureC;
+    private string _fallbackCpuTemperatureSource = "Not exposed";
 
     public MainViewModel()
     {
+        _controlAuditLog = new FileControlAuditLog();
+        FanControl = new Clv0001FanControlViewModel(
+            new Clv0001FanControlService(_clv0001Telemetry, _controlAuditLog),
+            _controlAuditLog);
+        OsControls = new OsControlViewModel(auditLog: _controlAuditLog);
+        FanControl.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(FanControl.IsAvailable) or nameof(FanControl.IsUnlocked))
+            {
+                UpdateCapabilities();
+                OnPropertyChanged(nameof(DiagnosticProviderInventory));
+            }
+        };
+        ReadOnlyStatus.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(ReadOnlyStatus.Providers))
+                OnPropertyChanged(nameof(DiagnosticProviderInventory));
+        };
+
         _workspaceNavigation.PropertyChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(ActiveWorkspace));
@@ -90,7 +136,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(WorkspaceTitle));
             OnPropertyChanged(nameof(WorkspaceSubtitle));
             if (ActiveWorkspace == Workspace.Diagnostics)
-                Diagnostics.Refresh();
+                Diagnostics.RefreshDriverInventory();
         };
         _navigateWorkspaceCommand = new RelayCommand(
             parameter => _workspaceNavigation.NavigateTo((Workspace)parameter!),
@@ -105,6 +151,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 _isBatteryTelemetryAvailable = BatteryTelemetry.IsAvailable;
                 UpdateCapabilities();
+            }
+        };
+        FanControl.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(FanControl.ModeBadge) or nameof(FanControl.StatusMessage))
+            {
+                OnPropertyChanged(nameof(SafetyModeLabel));
+                OnPropertyChanged(nameof(DiagnosticProviderInventory));
             }
         };
 
@@ -164,21 +218,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string WorkspaceSubtitle => ActiveWorkspace switch
     {
         Workspace.Dashboard => "A lightweight foundation for a laptop-first control center.",
-        Workspace.Monitoring => "Read-only system and sensor readings; unavailable sources stay clearly marked.",
-        Workspace.Performance => "Documented OS-native controls are reversible; OEM hardware writes remain blocked in Safe Mode.",
+        Workspace.Monitoring => "System and sensor telemetry stays read-only; CLV0001 fan modes require an explicit session unlock.",
+        Workspace.Performance => "OS-native controls are reversible; CLV0001 fan control is opt-in and all other OEM writes remain blocked.",
         Workspace.Battery => "Read-only Windows battery telemetry; charge-threshold writes remain blocked.",
         Workspace.GPU => "Driver-reported graphics telemetry. No GPU mode changes are available.",
         Workspace.Keyboard => "Keyboard status is not exposed; lighting writes and OEM DLL loading are disabled.",
-        Workspace.Diagnostics => "Read-only provider inventory, local logs, and safe diagnostic utilities.",
+        Workspace.Diagnostics => "Provider inventory, local logs, fan-control status, and safe diagnostic utilities.",
         _ => throw new InvalidOperationException($"Unknown workspace: {ActiveWorkspace}")
     };
     public IReadOnlyList<HardwareCapability> PerformanceCapabilities => Capabilities.Capabilities
         .Where(capability => capability.Id is
             "system.metrics" or "cpu.effective-clock" or "gpu.nvidia-telemetry" or
-            "cpu.temperature" or "cpu.package-power" or "cooling.fan-rpm" or
-            "control.display-refresh-rate" or "control.windows-power-plan" or
-            "control.fan-curves" or "control.thermal-profile" or
-            "control.cpu-power-limits" or "control.gpu-mode")
+            "cpu.temperature" or "cpu.package-power" or "cooling.fan-rpm" or "oem.clv0001-readonly-telemetry")
+        .ToArray();
+    public IReadOnlyList<ProviderCapability> DiagnosticProviderInventory => ReadOnlyStatus.Providers
+        .Where(provider => provider.Id != "clv0001-fan-control")
+        .Append(new ProviderCapability(
+            "clv0001-fan-control",
+            "CLV0001 Fan Control",
+            FanControl.IsAvailable ? ProviderAvailability.Available : ProviderAvailability.Unavailable,
+            $"{FanControl.DiagnosticStatus} · Mode={FanControl.ModeBadge}"))
         .ToArray();
     public IReadOnlyList<HardwareCapability> OemHardwareControls => Capabilities.Capabilities
         .Where(capability => capability.Id is
@@ -211,6 +270,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string GpuTemperatureDetail { get => _gpuTemperatureDetail; private set => SetProperty(ref _gpuTemperatureDetail, value); }
     public string GpuMemoryDetail { get => _gpuMemoryDetail; private set => SetProperty(ref _gpuMemoryDetail, value); }
     public string GpuPowerDetail { get => _gpuPowerDetail; private set => SetProperty(ref _gpuPowerDetail, value); }
+    public string GpuCoreClockValue { get => _gpuCoreClockValue; private set => SetProperty(ref _gpuCoreClockValue, value); }
+    public string GpuMemoryClockValue { get => _gpuMemoryClockValue; private set => SetProperty(ref _gpuMemoryClockValue, value); }
     public double GpuUsage { get => _gpuUsage; private set => SetProperty(ref _gpuUsage, value); }
     public double GpuMemoryUsage { get => _gpuMemoryUsage; private set => SetProperty(ref _gpuMemoryUsage, value); }
 
@@ -219,9 +280,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string CpuClockValue { get => _cpuClockValue; private set => SetProperty(ref _cpuClockValue, value); }
     public string CpuClockDetail { get => _cpuClockDetail; private set => SetProperty(ref _cpuClockDetail, value); }
     public string CpuPowerValue { get => _cpuPowerValue; private set => SetProperty(ref _cpuPowerValue, value); }
-    public string FanSpeedValue { get => _fanSpeedValue; private set => SetProperty(ref _fanSpeedValue, value); }
-    public string FanSpeedDetail { get => _fanSpeedDetail; private set => SetProperty(ref _fanSpeedDetail, value); }
+    public string CpuFanRpmValue { get => _cpuFanRpmValue; private set => SetProperty(ref _cpuFanRpmValue, value); }
+    public string CpuFanDutyValue { get => _cpuFanDutyValue; private set => SetProperty(ref _cpuFanDutyValue, value); }
+    public double CpuFanDutyPercent { get => _cpuFanDutyPercent; private set => SetProperty(ref _cpuFanDutyPercent, value); }
+    public string GpuFanRpmValue { get => _gpuFanRpmValue; private set => SetProperty(ref _gpuFanRpmValue, value); }
+    public string GpuFanDutyValue { get => _gpuFanDutyValue; private set => SetProperty(ref _gpuFanDutyValue, value); }
+    public double GpuFanDutyPercent { get => _gpuFanDutyPercent; private set => SetProperty(ref _gpuFanDutyPercent, value); }
+    public string GpuEcTemperatureValue { get => _gpuEcTemperatureValue; private set => SetProperty(ref _gpuEcTemperatureValue, value); }
+    public string GpuHotSpotTemperatureValue { get => _gpuHotSpotTemperatureValue; private set => SetProperty(ref _gpuHotSpotTemperatureValue, value); }
+    public string GpuMemoryJunctionTemperatureValue { get => _gpuMemoryJunctionTemperatureValue; private set => SetProperty(ref _gpuMemoryJunctionTemperatureValue, value); }
+    public string IntelGpuCoreClockValue { get => _intelGpuCoreClockValue; private set => SetProperty(ref _intelGpuCoreClockValue, value); }
+    public string IntelGpu3dLoadValue { get => _intelGpu3dLoadValue; private set => SetProperty(ref _intelGpu3dLoadValue, value); }
+    public string IntelGpuDecodeLoadValue { get => _intelGpuDecodeLoadValue; private set => SetProperty(ref _intelGpuDecodeLoadValue, value); }
+    public string IntelGpuSharedMemoryValue { get => _intelGpuSharedMemoryValue; private set => SetProperty(ref _intelGpuSharedMemoryValue, value); }
+    public string Clv0001TelemetryStatus { get => _clv0001TelemetryStatus; private set => SetProperty(ref _clv0001TelemetryStatus, value); }
+    public string Clv0001TelemetryDetail { get => _clv0001TelemetryDetail; private set => SetProperty(ref _clv0001TelemetryDetail, value); }
     public string HardwareSensorStatus { get => _hardwareSensorStatus; private set => SetProperty(ref _hardwareSensorStatus, value); }
+    public string CpuSensorSubtitle { get => _cpuSensorSubtitle; private set => SetProperty(ref _cpuSensorSubtitle, value); }
+    public string Clv0001LiveSummary => DiagnosticSummaryFormatter.FormatClv0001LiveSummary(
+        CpuTemperatureValue,
+        GpuEcTemperatureValue,
+        CpuFanRpmValue,
+        CpuFanDutyValue,
+        GpuFanRpmValue,
+        GpuFanDutyValue);
     public string BuildLabel => AppVersionInfo.BuildLabel;
     public string SafetyModeLabel => _capabilities.SafetyModeLabel;
     public string CapabilitySummary { get => _capabilitySummary; private set => SetProperty(ref _capabilitySummary, value); }
@@ -250,6 +332,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         _hardwarePollingCts = new CancellationTokenSource();
         _ = PollHardwareSensorsAsync(_hardwarePollingCts.Token);
+
+        _clv0001PollingCts = new CancellationTokenSource();
+        _ = PollClv0001TelemetryAsync(_clv0001PollingCts.Token);
+        _ = FanControl.InitializeAsync();
     }
 
     public void Stop()
@@ -258,6 +344,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _isRunning = false;
         _gpuPollingCts?.Cancel();
         _hardwarePollingCts?.Cancel();
+        _clv0001PollingCts?.Cancel();
     }
 
     private void Refresh()
@@ -307,7 +394,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
 
             LastUpdated = $"Updated {snapshot.SampledAt:HH:mm:ss}";
-            Status = "Online · read-only monitoring";
+            Status = "Online · telemetry active";
         }
         catch (Exception ex)
         {
@@ -355,7 +442,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private async Task PollHardwareSensorsAsync(CancellationToken cancellationToken)
     {
         LibreHardwareSensorService? sensorService = null;
-
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -394,18 +480,63 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private async Task PollClv0001TelemetryAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                var snapshot = await Task.Run(_clv0001Telemetry.ReadSnapshot, cancellationToken);
+                if (cancellationToken.IsCancellationRequested)
+                    return;
+
+                await _dispatcher.InvokeAsync(() => ApplyClv0001TelemetrySnapshot(snapshot));
+                await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            await _dispatcher.InvokeAsync(() =>
+            {
+                Clv0001TelemetryStatus = "Unavailable";
+                Clv0001TelemetryDetail = $"{ex.GetType().Name}: {ex.Message}";
+                _isClv0001TelemetryAvailable = false;
+                ReadOnlyStatus.SetClv0001TelemetryState(
+                    G6ControlCenter.Core.Capabilities.ProviderAvailability.Unavailable,
+                    Clv0001TelemetryDetail);
+                _clv0001Snapshot = null;
+                ApplyFanReadings(null);
+                ApplyCpuTemperature();
+                CpuSensorSubtitle = HardwareSensorStatus;
+                _isCpuTempAvailable = _fallbackCpuTemperatureC.HasValue;
+                _isFanRpmAvailable = _fallbackFanReadingsAvailable;
+                UpdateCapabilities();
+            });
+        }
+    }
+
     private void ApplyHardwareSensorSnapshot(HardwareSensorSnapshot snapshot)
     {
         HardwareSensorStatus = string.IsNullOrWhiteSpace(snapshot.DiagnosticPath)
             ? snapshot.StatusMessage
             : $"{snapshot.StatusMessage} · report saved";
+        CpuSensorSubtitle = _isClv0001TelemetryAvailable
+            ? "CLV0001 read-only EC · LHM fallback"
+            : HardwareSensorStatus;
 
-        CpuTemperatureValue = snapshot.CpuTemperatureC is double temperature
-            ? $"{temperature:0}°C"
-            : "N/A";
-        CpuTemperatureDetail = snapshot.CpuTemperatureC is not null
-            ? $"Source: {snapshot.CpuTemperatureSource}"
-            : "Not reported by the current sensor interface";
+        _fallbackCpuTemperatureC = snapshot.CpuTemperatureC;
+        _fallbackCpuTemperatureSource = snapshot.CpuTemperatureSource;
+        ApplyCpuTemperature();
+
+        GpuHotSpotTemperatureValue = TelemetryFormatter.FormatMetric(snapshot.NvidiaHotSpotTempC, "0", "°C");
+        GpuMemoryJunctionTemperatureValue = TelemetryFormatter.FormatMetric(snapshot.NvidiaMemoryJunctionTempC, "0", "°C");
+        IntelGpuCoreClockValue = TelemetryFormatter.FormatMetric(snapshot.IntelGpu.CoreClockMHz, "0", " MHz");
+        IntelGpu3dLoadValue = TelemetryFormatter.FormatMetric(snapshot.IntelGpu.D3d3DLoadPercent, "0", "%");
+        IntelGpuDecodeLoadValue = TelemetryFormatter.FormatMetric(snapshot.IntelGpu.D3dVideoDecodeLoadPercent, "0", "%");
+        IntelGpuSharedMemoryValue = TelemetryFormatter.FormatMetric(snapshot.IntelGpu.SharedMemoryUsedMB, "0", " MB");
 
         _hardwareCpuClockMHz = snapshot.CpuClockMHz;
         if (_hardwareCpuClockMHz is double hardwareClock)
@@ -416,28 +547,78 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         CpuPowerValue = TelemetryFormatter.FormatCpuPackagePower(snapshot.CpuPackagePowerW);
 
-        _isCpuTempAvailable = snapshot.CpuTemperatureC.HasValue;
+        _fallbackFanReadingsAvailable = snapshot.Fans.Count > 0;
+        _isCpuTempAvailable = _isClv0001TelemetryAvailable || snapshot.CpuTemperatureC.HasValue;
         _isCpuPackagePowerAvailable = TelemetryFormatter.FormatCpuPackagePower(snapshot.CpuPackagePowerW) != TelemetryFormatter.UnavailableText;
-        _isFanRpmAvailable = snapshot.Fans.Count > 0;
+        _isFanRpmAvailable = _isClv0001TelemetryAvailable || _fallbackFanReadingsAvailable;
         UpdateCapabilities();
+    }
 
-        if (snapshot.Fans.Count == 0)
+    private void ApplyClv0001TelemetrySnapshot(Clv0001TelemetryProviderSnapshot snapshot)
+    {
+        Clv0001TelemetryStatus = snapshot.Status switch
         {
-            FanSpeedValue = "Not exposed";
-            FanSpeedDetail = string.IsNullOrWhiteSpace(snapshot.DiagnosticPath)
-                ? "No fan RPM sensors reported by the current controller interface."
-                : "No fan RPM sensors reported. See hardware-sensors.log for detected devices and sensors.";
-        }
-        else
-        {
-            FanSpeedValue = string.Join(
-                Environment.NewLine,
-                snapshot.Fans.Take(3).Select(fan => $"{fan.SensorName}: {fan.Rpm:0} RPM"));
+            Clv0001ProviderStatus.Available => "Available · CPU/GPU Fans & Temp",
+            Clv0001ProviderStatus.AccessDenied => "Access Denied (Elevate)",
+            _ => "Unavailable"
+        };
+        Clv0001TelemetryDetail = snapshot.Status == Clv0001ProviderStatus.Available
+            ? "Polling command 12 through the read-only CLV0001 provider."
+            : snapshot.StatusMessage;
+        var availability = snapshot.Status == Clv0001ProviderStatus.Available
+            ? G6ControlCenter.Core.Capabilities.ProviderAvailability.Available
+            : G6ControlCenter.Core.Capabilities.ProviderAvailability.Unavailable;
+        ReadOnlyStatus.SetClv0001TelemetryState(availability, snapshot.StatusMessage);
+        _isClv0001TelemetryAvailable = snapshot.Status == Clv0001ProviderStatus.Available;
+        _clv0001Snapshot = _isClv0001TelemetryAvailable ? snapshot.Sensors : null;
+        CpuSensorSubtitle = _isClv0001TelemetryAvailable
+            ? "CLV0001 read-only EC · LHM fallback"
+            : HardwareSensorStatus;
 
-            FanSpeedDetail = string.Join(
-                " · ",
-                snapshot.Fans.Take(3).Select(fan => fan.HardwareName).Distinct());
-        }
+        ApplyCpuTemperature();
+        _isCpuTempAvailable = _isClv0001TelemetryAvailable || _fallbackCpuTemperatureC.HasValue;
+        ApplyFanReadings(_clv0001Snapshot);
+        _isFanRpmAvailable = _isClv0001TelemetryAvailable || _fallbackFanReadingsAvailable;
+        UpdateCapabilities();
+    }
+
+    private Clv0001SensorSnapshot? _clv0001Snapshot;
+    private bool _fallbackFanReadingsAvailable;
+
+    private void ApplyCpuTemperature()
+    {
+        var cpuTemperature = _clv0001Snapshot?.CpuTempC ?? _fallbackCpuTemperatureC;
+        var source = _clv0001Snapshot?.CpuTempC is not null
+            ? "CLV0001 · Read-Only"
+            : _fallbackCpuTemperatureSource;
+        CpuTemperatureValue = cpuTemperature is double temperature
+            ? $"{temperature:0}°C"
+            : "N/A";
+        CpuTemperatureDetail = cpuTemperature is not null
+            ? $"Source: {source}"
+            : "Not reported by CLV0001 or LibreHardwareMonitor";
+        OnPropertyChanged(nameof(Clv0001LiveSummary));
+    }
+
+    private void ApplyFanReadings(Clv0001SensorSnapshot? snapshot)
+    {
+        CpuFanRpmValue = snapshot is null ? "Unavailable" : $"{snapshot.CpuFanRpm:0} RPM";
+        CpuFanDutyPercent = snapshot?.CpuFanDutyPercent ?? 0;
+        CpuFanDutyValue = snapshot is null ? "Unavailable" : $"{snapshot.CpuFanDutyPercent}%";
+        GpuFanRpmValue = snapshot is null ? "Unavailable" : $"{snapshot.GpuFanRpm:0} RPM";
+        GpuFanDutyPercent = snapshot?.GpuFanDutyPercent ?? 0;
+        GpuFanDutyValue = snapshot is null ? "Unavailable" : $"{snapshot.GpuFanDutyPercent}%";
+        CpuFanRpmSparkline.Record(snapshot?.CpuFanRpm, CpuFanRpmValue);
+        GpuFanRpmSparkline.Record(snapshot?.GpuFanRpm, GpuFanRpmValue);
+        GpuEcTemperatureValue = snapshot?.GpuEcTempC is double temperature
+            ? $"{temperature:0}°C"
+            : "Unavailable";
+        FanControl.UpdateLiveTemperatures(
+            snapshot?.CpuTempC,
+            snapshot?.GpuEcTempC,
+            snapshot?.CpuFanDutyPercent ?? 0,
+            snapshot?.GpuFanDutyPercent ?? 0);
+        OnPropertyChanged(nameof(Clv0001LiveSummary));
     }
 
     private void ApplyGpuSnapshot(GpuSnapshot snapshot)
@@ -453,12 +634,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             GpuTemperatureValue = "N/A";
             GpuMemoryValue = "N/A";
             GpuPowerValue = "N/A";
+            GpuCoreClockValue = "N/A";
+            GpuMemoryClockValue = "N/A";
             GpuUsage = 0;
             GpuMemoryUsage = 0;
             GpuUsageDetail = "NVIDIA driver telemetry is unavailable";
             GpuTemperatureDetail = "No temperature reading received";
             GpuMemoryDetail = "No dedicated VRAM reading received";
             GpuPowerDetail = "No power reading received";
+            GpuHotSpotTemperatureValue = "N/A";
+            GpuMemoryJunctionTemperatureValue = "N/A";
             GpuUtilizationSparkline.Record(null, "N/A");
             GpuTemperatureSparkline.Record(null, "N/A");
             return;
@@ -469,6 +654,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         GpuUsageValue = TelemetryFormatter.FormatMetric(snapshot.UtilizationPercent, "0", "%");
         GpuTemperatureValue = TelemetryFormatter.FormatMetric(snapshot.TemperatureC, "0", "°C");
         GpuPowerValue = TelemetryFormatter.FormatMetric(snapshot.PowerWatts, "0.0", " W");
+        GpuCoreClockValue = TelemetryFormatter.FormatMetric(snapshot.CoreClockMHz, "0", " MHz");
+        GpuMemoryClockValue = TelemetryFormatter.FormatMetric(snapshot.MemoryClockMHz, "0", " MHz");
         GpuUsageDetail = snapshot.Name;
         GpuTemperatureDetail = "Driver-reported GPU core temperature";
         GpuUtilizationSparkline.Record(snapshot.UtilizationPercent, GpuUsageValue);
@@ -491,18 +678,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         var clocks = $"Core {TelemetryFormatter.FormatMetric(snapshot.GraphicsClockMHz, "0", " MHz")} · Memory {TelemetryFormatter.FormatMetric(snapshot.MemoryClockMHz, "0", " MHz")}";
         GpuPowerDetail = $"{clocks} · Driver {snapshot.DriverVersion}";
+        if (snapshot.HotSpotTempC is double hotSpot)
+            GpuHotSpotTemperatureValue = $"{hotSpot:0}°C";
+        if (snapshot.MemoryJunctionTempC is double memoryJunction)
+            GpuMemoryJunctionTemperatureValue = $"{memoryJunction:0}°C";
     }
 
     private void UpdateCapabilities()
     {
         Capabilities = HardwareCapabilitySnapshot.Create(
             isClv0001Published: _isClv0001Published,
+            isClv0001TelemetryAvailable: _isClv0001TelemetryAvailable,
             isNvidiaAvailable: _isNvidiaAvailable,
             isCpuTempAvailable: _isCpuTempAvailable,
             isCpuPackagePowerAvailable: _isCpuPackagePowerAvailable,
             isFanRpmAvailable: _isFanRpmAvailable,
-            isBatteryTelemetryAvailable: _isBatteryTelemetryAvailable);
+            isBatteryTelemetryAvailable: _isBatteryTelemetryAvailable,
+            isFanControlAvailable: FanControl.IsAvailable,
+            isFanControlUnlocked: FanControl.IsUnlocked);
         CapabilitySummary = Capabilities.Summary;
+        OnPropertyChanged(nameof(SafetyModeLabel));
         OnPropertyChanged(nameof(PerformanceCapabilities));
         OnPropertyChanged(nameof(OemHardwareControls));
         OnPropertyChanged(nameof(BatteryCapabilities));
@@ -511,23 +706,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void CopyDiagnosticSummary()
     {
-        var providers = ReadOnlyStatus.Providers
-            .Select(provider => new DiagnosticProviderState(provider.Name, provider.Availability.ToString()))
-            .Append(new DiagnosticProviderState("NVIDIA telemetry", _isNvidiaAvailable ? "Available" : "Unavailable"))
-            .Append(new DiagnosticProviderState("Hardware sensors", _hardwareSensorStatus))
-            .Append(new DiagnosticProviderState("Battery telemetry", BatteryTelemetry.IsAvailable ? "Available" : "Unavailable"))
-            .ToArray();
-        var summary = new DiagnosticSummaryData(
-            BuildLabel,
-            IsProcessElevated(),
-            $"{CpuValue} load; {CpuClockValue} clock; {CpuTemperatureValue} temperature",
-            $"{GpuName}; {GpuUsageValue}; {GpuTemperatureValue}",
-            $"{BatteryTelemetry.ChargePercent} charge; {BatteryTelemetry.ChargeRate}",
-            $"{ReadOnlyStatus.PrimaryDisplayResolution}; {ReadOnlyStatus.PrimaryDisplayRefreshRate}",
-            ReadOnlyStatus.ActivePowerPlan,
-            $"{OemBridgeValue} — {OemBridgeDetail}",
-            providers);
-
+        var summary = BuildDiagnosticSummary();
         try
         {
             Clipboard.SetText(DiagnosticSummaryFormatter.Format(summary));
@@ -541,6 +720,31 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             DiagnosticActionStatus = $"Could not copy diagnostic summary: {ex.Message}";
         }
+    }
+
+    private DiagnosticSummaryData BuildDiagnosticSummary()
+    {
+        var providers = ReadOnlyStatus.Providers
+            .Select(provider => new DiagnosticProviderState(provider.Name, provider.Availability.ToString()))
+            .Append(new DiagnosticProviderState("NVIDIA telemetry", _isNvidiaAvailable ? "Available" : "Unavailable"))
+            .Append(new DiagnosticProviderState("Hardware sensors", _hardwareSensorStatus))
+            .Append(new DiagnosticProviderState(
+                "CLV0001 Read-Only Telemetry",
+                Clv0001TelemetryStatus))
+            .Append(new DiagnosticProviderState("CLV0001 Fan Control", FanControl.DiagnosticStatus))
+            .Append(new DiagnosticProviderState("Battery telemetry", BatteryTelemetry.IsAvailable ? "Available" : "Unavailable"))
+            .ToArray();
+        var summary = new DiagnosticSummaryData(
+            BuildLabel,
+            IsProcessElevated(),
+            $"{CpuValue} load; {CpuClockValue} clock; {CpuTemperatureValue} temperature; CPU Fan {CpuFanRpmValue} ({CpuFanDutyValue}); {FanControl.DiagnosticStatus}",
+            $"{GpuName}; {GpuUsageValue}; {GpuTemperatureValue}; GPU Fan {GpuFanRpmValue} ({GpuFanDutyValue}); Hot Spot {GpuHotSpotTemperatureValue}; Memory Junction {GpuMemoryJunctionTemperatureValue}; Core/Mem clocks {GpuCoreClockValue}/{GpuMemoryClockValue}; VRAM {GpuMemoryValue}; Package Power {GpuPowerValue}; Intel UHD {IntelGpuCoreClockValue}, 3D {IntelGpu3dLoadValue}, Decode {IntelGpuDecodeLoadValue}, Shared VRAM {IntelGpuSharedMemoryValue}; GPU EC Temp {GpuEcTemperatureValue}; Factory curves {FanControl.FactoryTableSummary}",
+            $"{BatteryTelemetry.ChargePercent} charge; {BatteryTelemetry.ChargeRate}",
+            $"{ReadOnlyStatus.PrimaryDisplayResolution}; {ReadOnlyStatus.PrimaryDisplayRefreshRate}",
+            ReadOnlyStatus.ActivePowerPlan,
+            $"{OemBridgeValue} — {OemBridgeDetail}",
+            providers);
+        return DiagnosticSummaryFormatter.BuildDiagnosticSummary(summary);
     }
 
     private void OpenLogsFolder()
@@ -576,16 +780,53 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
+    public async Task<bool> AutoRevertFanControlOnShutdownAsync()
+    {
+        try
+        {
+            var result = await FanControl.AutoRevertOnShutdownAsync();
+            FanControl.RefreshFromService();
+            if (!result.Succeeded)
+                DiagnosticActionStatus = result.Message;
+            return result.Succeeded;
+        }
+        catch (IOException ex)
+        {
+            var message = $"Fan auto-revert failed; app close was blocked: {ex.Message}";
+            DiagnosticActionStatus = message;
+            FanControl.ReportStatus(message);
+            return false;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            var message = $"Fan auto-revert access denied; app close was blocked: {ex.Message}";
+            DiagnosticActionStatus = message;
+            FanControl.ReportStatus(message);
+            return false;
+        }
+        catch (InvalidOperationException ex)
+        {
+            var message = $"Fan auto-revert failed; app close was blocked: {ex.Message}";
+            DiagnosticActionStatus = message;
+            FanControl.ReportStatus(message);
+            return false;
+        }
+    }
+
     public void Dispose()
     {
         Stop();
         ReadOnlyStatus.Dispose();
         BatteryTelemetry.Dispose();
+        FanControl.Dispose();
         OsControls.Dispose();
         _gpuPollingCts?.Dispose();
         _gpuPollingCts = null;
         _hardwarePollingCts?.Dispose();
         _hardwarePollingCts = null;
+        _clv0001PollingCts?.Dispose();
+        _clv0001PollingCts = null;
+        _clv0001Telemetry.Dispose();
         _cpuClock.Dispose();
     }
 }
