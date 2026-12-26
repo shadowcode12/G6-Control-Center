@@ -26,6 +26,43 @@ public sealed class Clv0001FanControlViewModelTests
     }
 
     [Fact]
+    public void UnlockToggleLabelAndCheckedStateTrackSessionArmState()
+    {
+        var service = new FakeFanControlService();
+        using var viewModel = new Clv0001FanControlViewModel(service, new FakeAuditLog());
+
+        Assert.False(viewModel.IsUnlocked);
+        Assert.Equal("Unlock Fan Control", viewModel.UnlockToggleLabel);
+
+        viewModel.IsUnlocked = true;
+
+        Assert.True(viewModel.IsUnlocked);
+        Assert.Equal("Armed · Click to Lock", viewModel.UnlockToggleLabel);
+
+        viewModel.IsUnlocked = false;
+
+        Assert.False(viewModel.IsUnlocked);
+        Assert.Equal("Unlock Fan Control", viewModel.UnlockToggleLabel);
+    }
+
+    [Fact]
+    public void RestoreAutomaticResetsTargetAndAppliedIncrementToZero()
+    {
+        var service = new FakeFanControlService();
+        using var viewModel = new Clv0001FanControlViewModel(service, new FakeAuditLog());
+        viewModel.AutomaticModeCommand.Execute(null);
+        viewModel.IncrementPercent = 15;
+        viewModel.ApplyIncrementCommand.Execute(null);
+
+        viewModel.RestoreAutomaticCommand.Execute(null);
+
+        Assert.Equal(new[] { 15, 0 }, service.IncrementRequests);
+        Assert.Equal(0, viewModel.IncrementPercent);
+        Assert.Equal("Target: 0%", viewModel.TargetIncrementLabel);
+        Assert.Equal("Applied: 0%", viewModel.AppliedIncrementLabel);
+    }
+
+    [Fact]
     public void EditingCurvePointUpdatesPreviewAndDisablesUnsafeCurve()
     {
         var service = new FakeFanControlService();
@@ -48,6 +85,7 @@ public sealed class Clv0001FanControlViewModelTests
 
         public event EventHandler? StateChanged;
         public List<int> IncrementRequests { get; } = [];
+        public List<Clv0001FanMode> ModeRequests { get; } = [];
         public bool IsInitialized => true;
         public bool IsAvailable => true;
         public bool IsUnlocked => _isUnlocked;
@@ -82,6 +120,7 @@ public sealed class Clv0001FanControlViewModelTests
             Clv0001FanMode mode,
             CancellationToken cancellationToken = default)
         {
+            ModeRequests.Add(mode);
             CurrentMode = mode;
             HasSessionOverride = true;
             StateChanged?.Invoke(this, EventArgs.Empty);
@@ -106,8 +145,16 @@ public sealed class Clv0001FanControlViewModelTests
             Task.FromResult(Success());
 
         public Task<Clv0001FanControlOperationResult> RestoreAutomaticAsync(
-            CancellationToken cancellationToken = default) =>
-            Task.FromResult(Success());
+            CancellationToken cancellationToken = default)
+        {
+            ModeRequests.Add(Clv0001FanMode.Automatic);
+            IncrementRequests.Add(0);
+            CurrentMode = Clv0001FanMode.Automatic;
+            CurrentIncrementPercent = 0;
+            HasSessionOverride = false;
+            StateChanged?.Invoke(this, EventArgs.Empty);
+            return Task.FromResult(Success());
+        }
 
         public Task<Clv0001FanControlOperationResult> AutoRevertOnShutdownAsync(
             CancellationToken cancellationToken = default) =>

@@ -15,7 +15,7 @@ public sealed class HardwareCapabilityModelTests
             isCpuPackagePowerAvailable: true,
             isFanRpmAvailable: true);
 
-        Assert.Equal("0.9.2", snapshot.Version);
+        Assert.Equal("0.9.3", snapshot.Version);
         Assert.Equal(AppVersionInfo.Version, snapshot.Version);
         Assert.Equal("SAFE MODE · Fan Writes Locked", snapshot.SafetyModeLabel);
         Assert.False(snapshot.HardwareWritesEnabled);
@@ -68,11 +68,11 @@ public sealed class HardwareCapabilityModelTests
     }
 
     [Fact]
-    public void AppVersionInfo_MatchesExpectedV092Labels()
+    public void AppVersionInfo_MatchesExpectedV093Labels()
     {
-        Assert.Equal("0.9.2", AppVersionInfo.Version);
-        Assert.Equal("v0.9.2", AppVersionInfo.DisplayVersion);
-        Assert.Equal("v0.9.2 · Controlled CLV0001 Fan Control", AppVersionInfo.BuildLabel);
+        Assert.Equal("0.9.3", AppVersionInfo.Version);
+        Assert.Equal("v0.9.3", AppVersionInfo.DisplayVersion);
+        Assert.Equal("v0.9.3 · Controlled CLV0001 Fan Control", AppVersionInfo.BuildLabel);
     }
 
     [Fact]

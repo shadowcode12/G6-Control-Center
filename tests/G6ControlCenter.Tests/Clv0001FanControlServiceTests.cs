@@ -131,6 +131,38 @@ public sealed class Clv0001FanControlServiceTests
             channel.Calls);
     }
 
+    [Fact]
+    public async Task ReapplyingAutomaticAlwaysWritesModeAndAppliedIncrementAndAuditsBoth()
+    {
+        var channel = new FakeChannel();
+        var audit = new FakeAuditLog();
+        var service = new Clv0001FanControlService(channel, audit);
+        await service.InitializeAsync();
+        service.SetUnlocked(true);
+        Assert.True((await service.SetFanModeAsync(Clv0001FanMode.Automatic)).Succeeded);
+        Assert.True((await service.SetFanIncrementAsync(25)).Succeeded);
+        channel.Calls.Clear();
+        audit.Entries.Clear();
+
+        var result = await service.SetFanModeAsync(Clv0001FanMode.Automatic);
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(
+            new[] { "Mode:Automatic", "Increment:25" },
+            channel.Calls);
+        Assert.Equal(
+            new[]
+            {
+                ("CLV0001 fan mode", ControlAction.Requested),
+                ("CLV0001 fan mode", ControlAction.Applied),
+                ("CLV0001 fan increment", ControlAction.Requested),
+                ("CLV0001 fan increment", ControlAction.Applied)
+            },
+            audit.Entries.Select(entry => (entry.ControlType, entry.Action)));
+        Assert.Equal(25, service.CurrentIncrementPercent);
+        Assert.Equal("Automatic (+25%)", service.ModeBadge);
+    }
+
     private sealed class FakeChannel : IClv0001FanControlChannel
     {
         private readonly byte[] _factoryPayload = Convert.FromHexString(

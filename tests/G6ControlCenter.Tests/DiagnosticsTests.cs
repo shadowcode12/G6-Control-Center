@@ -11,7 +11,7 @@ public sealed class DiagnosticsTests
     public void SummaryFormatter_ProducesAStablePlainTextSnapshot()
     {
         var summary = new DiagnosticSummaryData(
-            "v0.9.2 · Controlled CLV0001 Fan Control",
+            "v0.9.3 · Controlled CLV0001 Fan Control",
             false,
             "12% load; 4200 MHz clock; 54°C temperature",
             "NVIDIA; 68%; 71°C",
@@ -28,7 +28,7 @@ public sealed class DiagnosticsTests
             string.Join(Environment.NewLine,
             [
                 "G6 Control Center diagnostic summary",
-                "Build: v0.9.2 · Controlled CLV0001 Fan Control",
+                "Build: v0.9.3 · Controlled CLV0001 Fan Control",
                 "Elevated: No",
                 "CPU: 12% load; 4200 MHz clock; 54°C temperature",
                 "GPU: NVIDIA; 68%; 71°C",
@@ -64,7 +64,7 @@ public sealed class DiagnosticsTests
     public void BuildDiagnosticSummary_ContainsClv0001ProviderExactlyOnce()
     {
         var summary = new DiagnosticSummaryData(
-            "v0.9.2 · Controlled CLV0001 Fan Control",
+            "v0.9.3 · Controlled CLV0001 Fan Control",
             false,
             "60°C",
             "NVIDIA",

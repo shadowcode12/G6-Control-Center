@@ -5,7 +5,7 @@ namespace G6ControlCenter.Models;
 /// </summary>
 public static class AppVersionInfo
 {
-    public const string Version = "0.9.2";
+    public const string Version = "0.9.3";
     public const string Milestone = "Controlled CLV0001 Fan Control";
     public const string DisplayVersion = $"v{Version}";
     public const string BuildLabel = $"v{Version} · {Milestone}";

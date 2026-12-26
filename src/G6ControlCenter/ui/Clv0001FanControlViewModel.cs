@@ -64,6 +64,7 @@ public sealed class Clv0001FanControlViewModel : ObservableObject, IDisposable
             if (!SetProperty(ref _isUnlocked, value))
                 return;
 
+            OnPropertyChanged(nameof(UnlockToggleLabel));
             _service.SetUnlocked(value);
             _statusOverride = null;
             NotifyState();
@@ -118,6 +119,7 @@ public sealed class Clv0001FanControlViewModel : ObservableObject, IDisposable
     public bool IsAvailable => _service.IsAvailable;
     public bool HasSessionOverride => _service.HasSessionOverride;
     public bool CanControl => IsAvailable && IsUnlocked;
+    public string UnlockToggleLabel => IsUnlocked ? "Armed · Click to Lock" : "Unlock Fan Control";
     public bool CanRestoreAutomatic => HasSessionOverride;
     public string DiagnosticStatus => !IsAvailable
         ? StatusMessage.Contains("Access Denied", StringComparison.OrdinalIgnoreCase)
@@ -388,6 +390,7 @@ public sealed class Clv0001FanControlViewModel : ObservableObject, IDisposable
         _autoRevertOnExit = _service.AutoRevertOnExit;
         _statusOverride = null;
         OnPropertyChanged(nameof(IsUnlocked));
+        OnPropertyChanged(nameof(UnlockToggleLabel));
         OnPropertyChanged(nameof(AutoRevertOnExit));
         RefreshAuditEntries();
         NotifyState();
@@ -398,6 +401,7 @@ public sealed class Clv0001FanControlViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(IsAvailable));
         OnPropertyChanged(nameof(HasSessionOverride));
         OnPropertyChanged(nameof(CanControl));
+        OnPropertyChanged(nameof(UnlockToggleLabel));
         OnPropertyChanged(nameof(CanRestoreAutomatic));
         OnPropertyChanged(nameof(StatusMessage));
         OnPropertyChanged(nameof(DiagnosticStatus));

@@ -6,7 +6,7 @@ A Windows-first, independent control center for the GIGABYTE G6 KF. The active W
 
 ## Windows application
 
-### Current milestone: v0.9.2 — Controlled CLV0001 Fan Control
+### Current milestone: v0.9.3 — Controlled CLV0001 Fan Control
 
 - WPF application using an MVVM-style structure.
 - Native WPF Monitoring sparklines keep up to 60 valid samples for CPU load, GPU utilization/temperature, fan RPM, and signed battery power rate. Missing/non-finite readings are skipped and never converted to zero; series show `N/A` or `Collecting samples...` until enough real samples exist.
@@ -30,7 +30,7 @@ A Windows-first, independent control center for the GIGABYTE G6 KF. The active W
 - Workspace navigation with keyboard shortcuts, active styling, workspace scroll reset, OS-native Performance controls, and status-only Battery/Keyboard views.
 - CLV0001 interface enumeration through Windows Configuration Manager and read-only telemetry through `cfgmgr32.dll` plus `kernel32.dll`; no OEM vendor DLLs are loaded.
 - Explicit capability model (`HardwareCapabilitySnapshot`) separating read-only telemetry, discovery-only interfaces, reversible OS-native controls, opt-in CLV0001 fan control, and other blocked hardware writes.
-- Single-source-of-truth version metadata (`AppVersionInfo.BuildLabel` = `v0.9.2 · Controlled CLV0001 Fan Control`) aligned with `G6ControlCenter.csproj`.
+- Single-source-of-truth version metadata (`AppVersionInfo.BuildLabel` = `v0.9.3 · Controlled CLV0001 Fan Control`) aligned with `G6ControlCenter.csproj`.
 - Physical memory through `GlobalMemoryStatusEx`.
 - System drive capacity and usage through `DriveInfo`.
 - System uptime through `Environment.TickCount64`.
