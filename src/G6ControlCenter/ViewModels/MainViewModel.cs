@@ -9,6 +9,7 @@ using G6ControlCenter.Core.Capabilities;
 using G6ControlCenter.Core.Models;
 using G6ControlCenter.Infrastructure;
 using G6ControlCenter.Models;
+using G6ControlCenter.Security;
 using G6ControlCenter.Services;
 using G6ControlCenter.UI;
 
@@ -284,7 +285,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (WindowsStartupRegistration.SetEnabled(value))
                 _startWithWindows = value;
             else
-                DiagnosticActionStatus = "Could not change Windows startup. Run the app as Administrator and try again.";
+                DiagnosticActionStatus = "Could not change Windows startup. Run as Administrator from a folder inside Program Files.";
             OnPropertyChanged();
         }
     }
@@ -1580,7 +1581,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var summary = BuildDiagnosticSummary();
         try
         {
-            Clipboard.SetText(DiagnosticSummaryFormatter.Format(summary));
+            Clipboard.SetText(LogSanitizer.SanitizeForPublicSupport(DiagnosticSummaryFormatter.Format(summary)));
             DiagnosticActionStatus = "Diagnostic summary copied to clipboard.";
         }
         catch (ExternalException ex)

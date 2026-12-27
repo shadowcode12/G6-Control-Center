@@ -51,6 +51,16 @@ public sealed class StartupProfileTests
     }
 
     [Fact]
+    public void StartupTaskIsOnlyAllowedFromProgramFiles()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "Program Files");
+
+        Assert.True(WindowsStartupRegistration.IsInProtectedFolder(Path.Combine(root, "G6", "app.exe"), root));
+        Assert.False(WindowsStartupRegistration.IsInProtectedFolder(Path.Combine(root + " Evil", "app.exe"), root));
+        Assert.False(WindowsStartupRegistration.IsInProtectedFolder(Path.Combine(root, "..", "app.exe"), root));
+    }
+
+    [Fact]
     public void StartupTaskRunsElevatedOnBatteryInTheTray()
     {
         var xml = WindowsStartupRegistration.BuildTaskXml(@"C:\A & B\app.exe", @"PC\me");

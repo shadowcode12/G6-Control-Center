@@ -23,7 +23,9 @@ public static class WindowsStartupRegistration
             return Run("/Delete", "/TN", TaskName, "/F") == 0;
 
         var exePath = Environment.ProcessPath;
-        if (string.IsNullOrWhiteSpace(exePath))
+        // The task runs elevated, so the exe must sit where only Administrators can replace it.
+        if (string.IsNullOrWhiteSpace(exePath) ||
+            !IsInProtectedFolder(exePath, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)))
             return false;
 
         var xmlPath = Path.Combine(Path.GetTempPath(), $"g6cc-task-{Guid.NewGuid():N}.xml");
@@ -31,6 +33,11 @@ public static class WindowsStartupRegistration
         {
             using var identity = WindowsIdentity.GetCurrent();
             File.WriteAllText(xmlPath, BuildTaskXml(exePath, identity.Name), Encoding.Unicode);
+            // Deny writes while schtasks reads, then confirm nothing replaced the temp file before the lock.
+            using var locked = new FileStream(xmlPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var reader = new StreamReader(locked, Encoding.Unicode, true, 1024, leaveOpen: true);
+            if (reader.ReadToEnd() != BuildTaskXml(exePath, identity.Name))
+                return false;
             return Run("/Create", "/TN", TaskName, "/XML", xmlPath, "/F") == 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -42,6 +49,12 @@ public static class WindowsStartupRegistration
             try { File.Delete(xmlPath); } catch (IOException) { }
         }
     }
+
+    public static bool IsInProtectedFolder(string exePath, string programFiles) =>
+        !string.IsNullOrWhiteSpace(programFiles) &&
+        Path.GetFullPath(exePath).StartsWith(
+            Path.TrimEndingDirectorySeparator(programFiles) + Path.DirectorySeparatorChar,
+            StringComparison.OrdinalIgnoreCase);
 
     // XML rather than command-line switches: the defaults would not start the task on battery.
     public static string BuildTaskXml(string exePath, string userName) => $"""
