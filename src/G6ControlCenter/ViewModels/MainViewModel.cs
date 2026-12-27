@@ -1078,9 +1078,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task PollClv0001TelemetryAsync(CancellationToken cancellationToken)
     {
-        try
+        while (!cancellationToken.IsCancellationRequested)
         {
-            while (!cancellationToken.IsCancellationRequested)
+            try
             {
                 var snapshot = await Task.Run(_clv0001Telemetry.ReadSnapshot, cancellationToken);
                 if (cancellationToken.IsCancellationRequested)
@@ -1089,28 +1089,37 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 await _dispatcher.InvokeAsync(() => ApplyClv0001TelemetrySnapshot(snapshot));
                 await Task.Delay(TimeSpan.FromMilliseconds(ActiveTelemetryIntervalMs), cancellationToken);
             }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            await _dispatcher.InvokeAsync(() =>
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                Clv0001TelemetryStatus = "Unavailable";
-                Clv0001TelemetryDetail = $"{ex.GetType().Name}: {ex.Message}";
-                _isClv0001TelemetryAvailable = false;
-                ReadOnlyStatus.SetClv0001TelemetryState(
-                    G6ControlCenter.Core.Capabilities.ProviderAvailability.Unavailable,
-                    Clv0001TelemetryDetail);
-                _clv0001Snapshot = null;
-                ApplyFanReadings(null);
-                ApplyCpuTemperature();
-                CpuSensorSubtitle = HardwareSensorStatus;
-                _isCpuTempAvailable = false;
-                _isFanRpmAvailable = false;
-                UpdateCapabilities();
-            });
+                return;
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                await _dispatcher.InvokeAsync(() =>
+                {
+                    Clv0001TelemetryStatus = "Unavailable";
+                    Clv0001TelemetryDetail = $"{ex.GetType().Name}: {ex.Message}";
+                    _isClv0001TelemetryAvailable = false;
+                    ReadOnlyStatus.SetClv0001TelemetryState(
+                        G6ControlCenter.Core.Capabilities.ProviderAvailability.Unavailable,
+                        Clv0001TelemetryDetail);
+                    _clv0001Snapshot = null;
+                    ApplyFanReadings(null);
+                    ApplyCpuTemperature();
+                    CpuSensorSubtitle = HardwareSensorStatus;
+                    _isCpuTempAvailable = false;
+                    _isFanRpmAvailable = false;
+                    UpdateCapabilities();
+                });
+
+                // Keep polling: one bad read (for example right after sleep) must not end telemetry.
+                try { await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken); }
+                catch (OperationCanceledException) { return; }
+            }
         }
     }
 
