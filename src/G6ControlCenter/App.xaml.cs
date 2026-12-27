@@ -1,4 +1,5 @@
 using System.IO;
+using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -19,6 +20,27 @@ public partial class App : Application
 
     private static readonly string LogFile = Path.Combine(LogDirectory, "startup.log");
     private static int _shutdownInProgress;
+    public const string RelaunchArgument = "--relaunch";
+    private Mutex? _instanceMutex;
+
+    // Two copies would both write to the hardware, so only one may run.
+    private bool TryBecomeSingleInstance(bool relaunching)
+    {
+        try
+        {
+            _instanceMutex = new Mutex(false, @"Local\G6ControlCenter.SingleInstance");
+            // A relaunch as Administrator waits for the old copy to finish its revert and exit.
+            return _instanceMutex.WaitOne(TimeSpan.FromSeconds(relaunching ? 15 : 0));
+        }
+        catch (AbandonedMutexException)
+        {
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     public static bool IsShutdownInProgress => Volatile.Read(ref _shutdownInProgress) != 0;
 
@@ -39,6 +61,12 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         NativeSecurityBootstrap.EnforceSafeDllSearchOrder();
+
+        if (!TryBecomeSingleInstance(e.Args.Contains(RelaunchArgument)))
+        {
+            MessageBox.Show("G6 Control Center is already running. Open it from the tray icon.", "G6 Control Center");
+            Environment.Exit(0);
+        }
 
         // Force pure-software WPF rendering BEFORE creating MainWindow to avoid
         // ~100+ MB Intel UHD D3D9/WPF VRAM/RAM allocation and guarantee 0.0% GPU usage.

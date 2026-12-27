@@ -269,6 +269,85 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private HardwareCapabilitySnapshot _capabilities = HardwareCapabilitySnapshot.Create();
     private string _capabilitySummary = HardwareCapabilitySnapshot.Create().Summary;
 
+    private readonly StartupProfileService _startupProfile = new();
+    private readonly IClv0001FanControlService _fanService;
+    private readonly ICpuPowerTuningService _cpuPowerService;
+    private bool _startWithWindows;
+
+    public bool StartWithWindows
+    {
+        get => _startWithWindows;
+        set
+        {
+            if (value == _startWithWindows)
+                return;
+            if (WindowsStartupRegistration.SetEnabled(value))
+                _startWithWindows = value;
+            else
+                DiagnosticActionStatus = "Could not change Windows startup. Run the app as Administrator and try again.";
+            OnPropertyChanged();
+        }
+    }
+
+    public bool RestoreSettingsOnStartup
+    {
+        get => _startupProfile.Current.RestoreOnStartup;
+        set
+        {
+            _startupProfile.SetRestoreOnStartup(value);
+            OnPropertyChanged();
+        }
+    }
+
+    private async Task InitializeFanAndRestoreAsync()
+    {
+        var saved = _startupProfile.Current;
+        await FanControl.InitializeAsync();
+        await RestoreStartupProfileAsync(saved);
+    }
+
+    public Task RestoreAfterResumeAsync() => RestoreStartupProfileAsync(_startupProfile.Current);
+
+    /// <summary>Re-applies saved overrides. Does nothing on an unverified model or without elevation.</summary>
+    private async Task RestoreStartupProfileAsync(StartupProfile saved)
+    {
+        if (!saved.RestoreOnStartup || !_fanService.IsAvailable)
+            return;
+
+        try
+        {
+            if (saved.Fan is { } fan)
+            {
+                FanControlUnlocked = true;
+                if (fan.Mode == Clv0001FanMode.Custom)
+                {
+                    if (fan.CpuCurve is not null && fan.GpuCurve is not null)
+                        await _fanService.ApplyCustomCurvesAsync(fan.CpuCurve, fan.GpuCurve);
+                }
+                else
+                {
+                    var result = await _fanService.SetFanModeAsync(fan.Mode);
+                    if (result.Succeeded && fan.Mode == Clv0001FanMode.Automatic)
+                        await _fanService.SetFanIncrementAsync(fan.IncrementPercent);
+                }
+                FanControl.RefreshFromService();
+            }
+
+            if (saved.CpuPower is { } cpu)
+            {
+                CpuPowerUnlocked = true;
+                await _cpuPowerService.ApplyLimitsAsync(cpu.Pl1Watts, cpu.Pl2Watts, cpu.Pl4Watts);
+                SystemControls.CpuPl1Watts = cpu.Pl1Watts;
+                SystemControls.CpuPl2Watts = cpu.Pl2Watts;
+                SystemControls.CpuPl4Watts = cpu.Pl4Watts;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or System.IO.IOException or UnauthorizedAccessException)
+        {
+            DiagnosticActionStatus = $"Could not restore saved settings: {ex.Message}";
+        }
+    }
+
     public MainViewModel()
         : this(new JsonUserPreferencesService(), new JsonFanPresetService(auditLog: new FileControlAuditLog()))
     {
@@ -286,8 +365,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var loadedPrefs = _preferencesService.Load();
         _minimizeToTrayOnClose = loadedPrefs.MinimizeToTrayOnClose;
         _pauseKeyboardEffectsOnBattery = loadedPrefs.PauseKeyboardEffectsOnBattery;
+        _fanService = new Clv0001FanControlService(_clv0001Telemetry, _controlAuditLog);
+        _cpuPowerService = new Clv0001CpuPowerTuningService(_clv0001Telemetry, _controlAuditLog, () => CpuPowerUnlocked);
+        _fanService.StateChanged += (_, _) => _startupProfile.TrackFan(_fanService);
+        _cpuPowerService.StateChanged += (_, _) => _startupProfile.TrackCpuPower(_cpuPowerService.CurrentState);
+        _startWithWindows = WindowsStartupRegistration.IsEnabled();
         FanControl = new Clv0001FanControlViewModel(
-            new Clv0001FanControlService(_clv0001Telemetry, _controlAuditLog),
+            _fanService,
             _controlAuditLog,
             presetService ?? throw new ArgumentNullException(nameof(presetService)));
         SystemControls = new SystemControlsViewModel(
@@ -296,7 +380,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             new Win32DisplayRefreshService(auditLog: _controlAuditLog),
             () => CpuPowerUnlocked,
             new Clv0001KeyboardLightingService(_clv0001Telemetry, _controlAuditLog, () => KeyboardControlUnlocked),
-            new Clv0001CpuPowerTuningService(_clv0001Telemetry, _controlAuditLog, () => CpuPowerUnlocked),
+            _cpuPowerService,
             isBatteryUnlocked: () => BatteryControlUnlocked,
             isKeyboardUnlocked: () => KeyboardControlUnlocked,
             lightingEngine: new KeyboardLightingEngine(_clv0001Telemetry, _controlAuditLog, () => KeyboardControlUnlocked),
@@ -877,7 +961,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         _clv0001PollingCts = new CancellationTokenSource();
         _ = PollClv0001TelemetryAsync(_clv0001PollingCts.Token);
-        _ = FanControl.InitializeAsync();
+        _ = InitializeFanAndRestoreAsync();
         _ = SystemControls.InitializeAsync();
         QuickControls.RefreshOnDemand();
     }
@@ -1587,6 +1671,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SystemControls.HasCpuPowerOverride;
 
     public async Task<bool> AutoRevertFanControlOnShutdownAsync()
+    {
+        _startupProfile.Suspended = true;
+        var reverted = await RevertOverridesAsync();
+        if (!reverted)
+            _startupProfile.Suspended = false;
+        return reverted;
+    }
+
+    private async Task<bool> RevertOverridesAsync()
     {
         try
         {
