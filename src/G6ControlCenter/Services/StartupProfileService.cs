@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using G6ControlCenter.Models;
+using G6ControlCenter.Security;
 
 namespace G6ControlCenter.Services;
 
@@ -17,14 +18,18 @@ public sealed record StartupProfile(bool RestoreOnStartup = false, SavedFanSetti
 /// </summary>
 public sealed class StartupProfileService
 {
+    private static readonly JsonSerializerOptions JsonOptions = ConfigValidator.CreateSafeJsonOptions();
+
     private readonly string _path;
+    private readonly IControlAuditLog? _auditLog;
     private readonly object _gate = new();
     private StartupProfile _current;
     private bool _fanActive;
     private bool _cpuActive;
 
-    public StartupProfileService(string? path = null)
+    public StartupProfileService(string? path = null, IControlAuditLog? auditLog = null)
     {
+        _auditLog = auditLog;
         _path = path ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "G6ControlCenter",
@@ -95,7 +100,7 @@ public sealed class StartupProfileService
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
                 var temp = _path + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(next));
+                File.WriteAllText(temp, JsonSerializer.Serialize(next, JsonOptions));
                 File.Move(temp, _path, overwrite: true);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -109,13 +114,92 @@ public sealed class StartupProfileService
     {
         try
         {
-            return File.Exists(_path)
-                ? JsonSerializer.Deserialize<StartupProfile>(File.ReadAllText(_path)) ?? new StartupProfile()
-                : new StartupProfile();
+            if (!File.Exists(_path))
+                return new StartupProfile();
+
+            if (!ConfigValidator.TryReadSafeJsonText(_path, out var json, out var readError))
+            {
+                ConfigValidator.LogConfigWarning(_auditLog, "startup-profile.json", readError ?? "Startup profile rejected.");
+                return new StartupProfile();
+            }
+
+            var parsed = JsonSerializer.Deserialize<StartupProfile>(json, JsonOptions);
+            if (parsed is null)
+            {
+                ConfigValidator.LogConfigWarning(_auditLog, "startup-profile.json", "Startup profile deserialized to null; using defaults.");
+                return new StartupProfile();
+            }
+
+            return SanitizeProfile(parsed);
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
+            ConfigValidator.LogConfigWarning(_auditLog, "startup-profile.json", $"Malformed startup profile ({ex.GetType().Name}); using defaults.");
             return new StartupProfile();
         }
+    }
+
+    private StartupProfile SanitizeProfile(StartupProfile profile)
+    {
+        SavedCpuPowerSettings? safeCpu = null;
+        if (profile.CpuPower is { } cpu)
+        {
+            var (pl1, pl2, pl4) = ConfigValidator.ClampCpuPowerLimits(
+                cpu.Pl1Watts,
+                cpu.Pl2Watts,
+                cpu.Pl4Watts,
+                out var cpuClamped);
+            if (cpuClamped)
+            {
+                ConfigValidator.LogConfigWarning(
+                    _auditLog,
+                    "startup-profile.json",
+                    $"Clamped CPU power limits ({cpu.Pl1Watts}/{cpu.Pl2Watts}/{cpu.Pl4Watts}W) to safe bounds ({pl1}/{pl2}/{pl4}W).");
+            }
+            safeCpu = new SavedCpuPowerSettings(pl1, pl2, pl4);
+        }
+
+        SavedFanSettings? safeFan = null;
+        if (profile.Fan is { } fan)
+        {
+            if (fan.Mode is not (Clv0001FanMode.Automatic or Clv0001FanMode.Maximum or Clv0001FanMode.Custom))
+            {
+                ConfigValidator.LogConfigWarning(
+                    _auditLog,
+                    "startup-profile.json",
+                    $"Dropped invalid saved fan mode '{fan.Mode}'.");
+            }
+            else
+            {
+                var safeInc = Math.Clamp(fan.IncrementPercent, 0, Clv0001FanControlPacketBuilder.MaximumIncrementPercent);
+                if (safeInc != fan.IncrementPercent)
+                {
+                    ConfigValidator.LogConfigWarning(
+                        _auditLog,
+                        "startup-profile.json",
+                        $"Clamped saved fan increment ({fan.IncrementPercent}%) to {safeInc}%.");
+                }
+
+                FanCurveProfile? safeCpuCurve = null;
+                if (fan.CpuCurve is not null)
+                {
+                    safeCpuCurve = ConfigValidator.ClampFanCurve(fan.CpuCurve, anchor: null, out var cpuCurveClamped);
+                    if (cpuCurveClamped)
+                        ConfigValidator.LogConfigWarning(_auditLog, "startup-profile.json", "Clamped saved CPU fan curve to safe bounds.");
+                }
+
+                FanCurveProfile? safeGpuCurve = null;
+                if (fan.GpuCurve is not null)
+                {
+                    safeGpuCurve = ConfigValidator.ClampFanCurve(fan.GpuCurve, anchor: null, out var gpuCurveClamped);
+                    if (gpuCurveClamped)
+                        ConfigValidator.LogConfigWarning(_auditLog, "startup-profile.json", "Clamped saved GPU fan curve to safe bounds.");
+                }
+
+                safeFan = new SavedFanSettings(fan.Mode, safeInc, safeCpuCurve, safeGpuCurve);
+            }
+        }
+
+        return new StartupProfile(profile.RestoreOnStartup, safeFan, safeCpu);
     }
 }
