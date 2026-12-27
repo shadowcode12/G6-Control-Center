@@ -1375,7 +1375,7 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CpuPowerDiagnosticSummary));
     }
 
-    public bool HasCpuPowerOverride => _cpuPowerService?.CurrentState.HasSessionOverride ?? false;
+    public bool HasCpuPowerOverride => _cpuPowerService?.HasPendingOrActiveOverride ?? false;
 
     public async Task<bool> AutoRevertCpuPowerOnShutdownAsync()
     {

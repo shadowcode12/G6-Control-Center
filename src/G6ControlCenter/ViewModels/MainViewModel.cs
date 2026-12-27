@@ -270,10 +270,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private HardwareCapabilitySnapshot _capabilities = HardwareCapabilitySnapshot.Create();
     private string _capabilitySummary = HardwareCapabilitySnapshot.Create().Summary;
 
-    private readonly StartupProfileService _startupProfile = new();
+    private readonly StartupProfileService _startupProfile;
     private readonly IClv0001FanControlService _fanService;
     private readonly ICpuPowerTuningService _cpuPowerService;
     private bool _startWithWindows;
+    private int _startWithWindowsTouched;
 
     public bool StartWithWindows
     {
@@ -282,12 +283,53 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             if (value == _startWithWindows)
                 return;
+            Interlocked.Exchange(ref _startWithWindowsTouched, 1);
             if (WindowsStartupRegistration.SetEnabled(value))
                 _startWithWindows = value;
             else
                 DiagnosticActionStatus = "Could not change Windows startup. Run as Administrator from a folder inside Program Files.";
             OnPropertyChanged();
         }
+    }
+
+    internal async Task RefreshStartWithWindowsAsync(
+        Func<bool>? queryEnabled = null,
+        Func<Action, Task>? dispatch = null)
+    {
+        var query = queryEnabled ?? WindowsStartupRegistration.IsEnabled;
+        bool enabled;
+        try
+        {
+            enabled = await Task.Run(query).ConfigureAwait(false);
+        }
+        catch
+        {
+            return;
+        }
+
+        if (Volatile.Read(ref _startWithWindowsTouched) != 0)
+            return;
+
+        if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
+            return;
+
+        void Apply()
+        {
+            if (Volatile.Read(ref _startWithWindowsTouched) != 0)
+                return;
+
+            // Update backing field directly so refreshing never invokes WindowsStartupRegistration.SetEnabled.
+            if (_startWithWindows == enabled)
+                return;
+
+            _startWithWindows = enabled;
+            OnPropertyChanged(nameof(StartWithWindows));
+        }
+
+        if (dispatch is not null)
+            await dispatch(Apply).ConfigureAwait(false);
+        else
+            await _dispatcher.InvokeAsync(Apply).Task.ConfigureAwait(false);
     }
 
     public bool RestoreSettingsOnStartup
@@ -366,6 +408,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
         _controlAuditLog = new FileControlAuditLog();
+        _startupProfile = new StartupProfileService(auditLog: _controlAuditLog);
         _powerOverlayService = new WindowsPowerOverlayService(auditLog: _controlAuditLog);
         _smartAutoConfigService = new JsonSmartAutoConfigService(auditLog: _controlAuditLog);
         _smartAutoConfig = _smartAutoConfigService.Load();
@@ -377,7 +420,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _cpuPowerService = new Clv0001CpuPowerTuningService(_clv0001Telemetry, _controlAuditLog, () => CpuPowerUnlocked);
         _fanService.StateChanged += (_, _) => _startupProfile.TrackFan(_fanService);
         _cpuPowerService.StateChanged += (_, _) => _startupProfile.TrackCpuPower(_cpuPowerService.CurrentState);
-        _startWithWindows = WindowsStartupRegistration.IsEnabled();
+        // Query WindowsStartupRegistration asynchronously in Start() to avoid blocking window launch on schtasks.exe.
+        _startWithWindows = false;
         FanControl = new Clv0001FanControlViewModel(
             _fanService,
             _controlAuditLog,
@@ -954,6 +998,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         _isRunning = true;
         Refresh();
+        _ = RefreshStartWithWindowsAsync();
 
         var bridge = _bridgeDiscovery.Read();
         _isClv0001Published = bridge.IsPublished;
