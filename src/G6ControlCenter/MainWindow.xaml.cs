@@ -212,7 +212,7 @@ public partial class MainWindow : Window
         try
         {
             var outcome = await _exitLifecycle.RequestExplicitExitAsync(
-                hasSessionOverride: _viewModel.FanControl.HasSessionOverride || _viewModel.GpuTuning.HasSessionOverride || _viewModel.Optimizer.IsGamingBoostActive,
+                hasSessionOverride: _viewModel.HasSessionOverride,
                 autoRevertOnExit: _viewModel.FanControl.AutoRevertOnExit,
                 restoreAutomaticAsync: _viewModel.AutoRevertFanControlOnShutdownAsync,
                 revertPendingDisplay: _viewModel.OsControls.RevertPendingDisplayOnShutdown,
@@ -234,7 +234,7 @@ public partial class MainWindow : Window
         try
         {
             var outcome = await _exitLifecycle.CompleteDeferredExitAsync(
-                hasSessionOverride: _viewModel.FanControl.HasSessionOverride || _viewModel.GpuTuning.HasSessionOverride || _viewModel.Optimizer.IsGamingBoostActive,
+                hasSessionOverride: _viewModel.HasSessionOverride,
                 autoRevertOnExit: _viewModel.FanControl.AutoRevertOnExit,
                 restoreAutomaticAsync: _viewModel.AutoRevertFanControlOnShutdownAsync,
                 revertPendingDisplay: _viewModel.OsControls.RevertPendingDisplayOnShutdown,
@@ -333,7 +333,7 @@ public partial class MainWindow : Window
     {
         var outcome = _exitLifecycle.DecideClosing(
             minimizeToTrayOnClose: _viewModel.MinimizeToTrayOnClose && _viewModel.IsTrayAvailable,
-            hasSessionOverride: _viewModel.FanControl.HasSessionOverride || _viewModel.GpuTuning.HasSessionOverride || _viewModel.Optimizer.IsGamingBoostActive,
+            hasSessionOverride: _viewModel.HasSessionOverride,
             autoRevertOnExit: _viewModel.FanControl.AutoRevertOnExit,
             revertPendingDisplay: _viewModel.OsControls.RevertPendingDisplayOnShutdown,
             out var shouldCancelEvent,
@@ -418,7 +418,7 @@ public partial class MainWindow : Window
                 Verb = "runas",
                 UseShellExecute = true
             };
-            DisposeTrayIconSafely();
+            // Start first: cancelling the UAC prompt throws and must leave the tray icon in place.
             System.Diagnostics.Process.Start(psi);
             RequestFullExit();
         }
