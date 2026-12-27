@@ -114,7 +114,7 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
             _statusMessage = !_initialized
                 ? "Locked (Safe Mode) · CLV0001 initialization is pending"
                 : !_available
-                    ? "Unavailable · CLV0001 write handle is not available"
+                    ? _channel.WriteBlockReason ?? "Unavailable · CLV0001 write handle is not available"
                     : unlocked
                         ? "Armed · session fan writes enabled"
                         : _hasSessionOverride
@@ -191,7 +191,9 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
                     _factoryTableSummary = parsedTable.Summary;
                 }
 
-                _statusMessage = !_available
+                _statusMessage = _channel.WriteBlockReason is { } blockReason
+                    ? blockReason
+                    : !_available
                     ? result.Status == Clv0001ProviderStatus.AccessDenied || result.Succeeded
                         ? "Access Denied — Run Elevated"
                         : "Unavailable · CLV0001 write handle is not available"

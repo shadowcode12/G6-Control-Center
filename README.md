@@ -6,7 +6,19 @@ A Windows-first, independent control center for the GIGABYTE G6 KF. The active W
 
 ## Windows application
 
-### Current milestone: v0.9.3 — Controlled CLV0001 Fan Control
+### Supported hardware
+
+CLV0001 hardware writes (fans, CPU power limits, battery charging, keyboard lighting, OEM power mode) work only on this verified combination:
+
+| Manufacturer | Model | BIOS |
+|---|---|---|
+| Gigabyte | G6 KF | FD12 |
+
+On any other model or BIOS version these writes are refused. This lock does not cover Windows settings or NVIDIA GPU tuning. Use hardware controls at your own risk.
+
+The notes below describe the earlier v0.9.3 milestone. The current version is 3.3.0, which also writes CPU power limits, keyboard lighting and battery charge settings.
+
+### Earlier milestone: v0.9.3 — Controlled CLV0001 Fan Control
 
 - WPF application using an MVVM-style structure.
 - Native WPF Monitoring sparklines keep up to 60 valid samples for CPU load, GPU utilization/temperature, fan RPM, and signed battery power rate. Missing/non-finite readings are skipped and never converted to zero; series show `N/A` or `Collecting samples...` until enough real samples exist.

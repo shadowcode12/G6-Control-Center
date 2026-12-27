@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using G6ControlCenter.Models;
+using G6ControlCenter.Security;
 
 namespace G6ControlCenter.Services;
 
@@ -48,13 +49,16 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
     private Clv0001ProviderStatus? _lastLoggedStatus;
     private bool _deviceHandleCanWrite;
     private bool _disposed;
+    private readonly string? _writeBlockReason = HardwareModelGate.GetBlockReasonForThisMachine();
+
+    string? IClv0001FanControlChannel.WriteBlockReason => _writeBlockReason;
 
     bool IClv0001FanControlChannel.HasWriteAccess
     {
         get
         {
             lock (_gate)
-                return !_disposed && _deviceHandleCanWrite &&
+                return _writeBlockReason is null && !_disposed && _deviceHandleCanWrite &&
                        _deviceHandle is { IsInvalid: false, IsClosed: false };
         }
     }
@@ -180,6 +184,9 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
 
     Clv0001IoctlResult IClv0001SystemControlChannel.WriteSystemCommand(byte subCommand, ReadOnlySpan<byte> arguments)
     {
+        if (_writeBlockReason is not null)
+            return new Clv0001IoctlResult(Clv0001ProviderStatus.Unavailable, _writeBlockReason);
+
         var input = Clv0001SystemControlPacketBuilder.BuildWriteSystemCommandInput(subCommand, arguments);
         if (!Clv0001SystemControlPacketBuilder.IsAllowedWriteInput(
                 Clv0001SystemControlPacketBuilder.SystemControlCommandId, input))
@@ -222,6 +229,9 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
 
     Clv0001IoctlResult IClv0001SystemControlChannel.WriteKeyboardInput(int commandId, byte[] dsmInput)
     {
+        if (_writeBlockReason is not null)
+            return new Clv0001IoctlResult(Clv0001ProviderStatus.Unavailable, _writeBlockReason);
+
         ArgumentNullException.ThrowIfNull(dsmInput);
         if (!Clv0001KeyboardPacketBuilder.IsAllowedWriteInput(commandId, dsmInput))
             throw new InvalidOperationException($"CLV0001 keyboard packet for cmd=0x{commandId:X2} is outside the allowlist.");
@@ -261,6 +271,9 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
 
     private Clv0001IoctlResult ExecuteWrite(int commandId, byte[] input)
     {
+        if (_writeBlockReason is not null)
+            return new Clv0001IoctlResult(Clv0001ProviderStatus.Unavailable, _writeBlockReason);
+
         if (!Clv0001FanControlPacketBuilder.IsAllowedWriteInput(commandId, input))
             throw new InvalidOperationException("CLV0001 write packet is outside the fan-control allowlist.");
 
