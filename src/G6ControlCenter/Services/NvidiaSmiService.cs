@@ -133,14 +133,7 @@ public sealed class NvidiaSmiService
                 "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe")
         };
 
-        var path = Environment.GetEnvironmentVariable("PATH");
-        if (!string.IsNullOrWhiteSpace(path))
-        {
-            candidates.AddRange(
-                path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(directory => Path.Combine(directory.Trim(), "nvidia-smi.exe")));
-        }
-
+        // PATH is deliberately not searched: when elevated, a planted nvidia-smi.exe would run as Administrator.
         return candidates.FirstOrDefault(File.Exists);
     }
 

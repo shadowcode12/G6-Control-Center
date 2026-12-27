@@ -19,6 +19,7 @@ public interface IClv0001FanControlService
     string FactoryTableSummary { get; }
     string ModeBadge { get; }
     Clv0001SensorSnapshot? LastReadbackSnapshot { get; }
+    (FanCurveProfile Cpu, FanCurveProfile Gpu)? LastAppliedCurves => null;
     void SetUnlocked(bool unlocked);
     void SetAutoRevertOnExit(bool enabled);
     Task<Clv0001FanControlOperationResult> InitializeAsync(CancellationToken cancellationToken = default);
@@ -78,6 +79,8 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
     public string StatusMessage { get { lock (_gate) return _statusMessage; } }
     public string FactoryTableSummary { get { lock (_gate) return _factoryTableSummary; } }
     public Clv0001SensorSnapshot? LastReadbackSnapshot { get { lock (_gate) return _lastReadbackSnapshot; } }
+    private (FanCurveProfile Cpu, FanCurveProfile Gpu)? _lastAppliedCurves;
+    public (FanCurveProfile Cpu, FanCurveProfile Gpu)? LastAppliedCurves { get { lock (_gate) return _lastAppliedCurves; } }
     public string ModeBadge
     {
         get
@@ -114,7 +117,7 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
             _statusMessage = !_initialized
                 ? "Locked (Safe Mode) · CLV0001 initialization is pending"
                 : !_available
-                    ? "Unavailable · CLV0001 write handle is not available"
+                    ? _channel.WriteBlockReason ?? "Unavailable · CLV0001 write handle is not available"
                     : unlocked
                         ? "Armed · session fan writes enabled"
                         : _hasSessionOverride
@@ -191,7 +194,9 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
                     _factoryTableSummary = parsedTable.Summary;
                 }
 
-                _statusMessage = !_available
+                _statusMessage = _channel.WriteBlockReason is { } blockReason
+                    ? blockReason
+                    : !_available
                     ? result.Status == Clv0001ProviderStatus.AccessDenied || result.Succeeded
                         ? "Access Denied — Run Elevated"
                         : "Unavailable · CLV0001 write handle is not available"
@@ -285,6 +290,7 @@ public sealed class Clv0001FanControlService : IClv0001FanControlService
 
         _currentMode = Clv0001FanMode.Custom;
         _modeStateKnown = true;
+        _lastAppliedCurves = (cpuCurve, gpuCurve);
         ReadBackTelemetry();
         _statusMessage = "Armed · Custom fan curves active";
         return new Clv0001FanControlOperationResult(true, _statusMessage);

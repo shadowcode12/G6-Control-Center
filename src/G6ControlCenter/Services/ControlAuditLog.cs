@@ -47,9 +47,17 @@ public sealed class FileControlAuditLog : IControlAuditLog
     public void Write(ControlAuditEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        Directory.CreateDirectory(LogsDirectory);
-        lock (FileLock)
-            File.AppendAllText(FilePath, Format(entry) + Environment.NewLine, new UTF8Encoding(false));
+        try
+        {
+            Directory.CreateDirectory(LogsDirectory);
+            lock (FileLock)
+                File.AppendAllText(FilePath, Format(entry) + Environment.NewLine, new UTF8Encoding(false));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A locked or unwritable log must never stop a hardware revert to safe defaults.
+            System.Diagnostics.Trace.WriteLine($"Control audit log write failed: {ex.Message}");
+        }
     }
 
     public IReadOnlyList<string> ReadRecent(int count)

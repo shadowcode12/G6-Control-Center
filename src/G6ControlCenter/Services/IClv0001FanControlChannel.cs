@@ -13,6 +13,9 @@ public sealed record Clv0001IoctlResult(
 public interface IClv0001FanControlChannel
 {
     bool HasWriteAccess { get; }
+
+    /// <summary>Why writes are refused on this machine, or null when the model is allowed.</summary>
+    string? WriteBlockReason => null;
     Clv0001IoctlResult ReadCommand(int commandId);
     Clv0001IoctlResult SetFanMode(Clv0001FanMode mode);
     Clv0001IoctlResult SetFanIncrement(int percent);

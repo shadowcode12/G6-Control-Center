@@ -71,6 +71,9 @@ public partial class MainWindow : Window
 
         _viewModel.Start();
 
+        if (_viewModel.IsTrayAvailable && Environment.GetCommandLineArgs().Contains(WindowsStartupRegistration.TrayArgument))
+            DispatchIfAlive(HideToTray);
+
         // Register WM_POWERBROADCAST display-state notification for zero-write RGB suspend on screen off
         try
         {
@@ -90,6 +93,10 @@ public partial class MainWindow : Window
 
     private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
     {
+        const int PbtApmResumeAutomatic = 0x0012;
+        if (msg == WmPowerBroadcast && wParam.ToInt32() == PbtApmResumeAutomatic)
+            _ = _viewModel.RestoreAfterResumeAsync();
+
         if (msg == WmPowerBroadcast && wParam.ToInt32() == PbtPowerSettingChange && lParam != nint.Zero)
         {
             try
@@ -416,6 +423,7 @@ public partial class MainWindow : Window
             {
                 FileName = exePath,
                 Verb = "runas",
+                Arguments = App.RelaunchArgument,
                 UseShellExecute = true
             };
             // Start first: cancelling the UAC prompt throws and must leave the tray icon in place.
