@@ -1579,6 +1579,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
+    /// <summary>True when any session override must be reverted before the app exits.</summary>
+    public bool HasSessionOverride =>
+        FanControl.HasSessionOverride ||
+        GpuTuning.HasSessionOverride ||
+        Optimizer.IsGamingBoostActive ||
+        SystemControls.HasCpuPowerOverride;
+
     public async Task<bool> AutoRevertFanControlOnShutdownAsync()
     {
         try
@@ -1592,7 +1599,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             FanControl.RefreshFromService();
             if (!result.Succeeded)
                 DiagnosticActionStatus = result.Message;
-            return result.Succeeded;
+
+            // Runs after the fans so a CPU power failure cannot skip the fan revert.
+            var cpuPowerReverted = await SystemControls.AutoRevertCpuPowerOnShutdownAsync();
+            if (!cpuPowerReverted)
+                DiagnosticActionStatus = SystemControls.CpuPowerStatus;
+            return result.Succeeded && cpuPowerReverted;
         }
         catch (IOException ex)
         {
