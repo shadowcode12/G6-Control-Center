@@ -37,7 +37,8 @@ public sealed class WindowsPowerOverlayService : IWindowsPowerOverlayService
     {
         _powerPlanBackend = powerPlanBackend ?? new WindowsPowerPlanControlBackend();
         _setOverlayNative = setOverlayNative ?? PowerSetActiveOverlayScheme;
-        _getActiveOverlayNative = getActiveOverlayNative ?? TryReadActualOverlayNative;
+        _getActiveOverlayNative = getActiveOverlayNative
+            ?? (setOverlayNative is null ? TryReadActualOverlayNative : static () => null);
         _auditLog = auditLog;
     }
 
