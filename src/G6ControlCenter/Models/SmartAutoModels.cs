@@ -26,11 +26,16 @@ public sealed record AdaptiveTelemetrySnapshot(
     double? MaxTempC = null,
     bool IsFullscreenD3D = false,
     double UserIdleSeconds = 0,
-    bool IsDisplayOff = false);
+    bool IsDisplayOff = false,
+    bool IsBorderlessFullscreen = false,
+    bool IsMediaOrDisplayAwake = false);
 
 public sealed record AdaptiveTierDecision(
     AdaptiveTier Tier,
     string Reason,
     bool IsTransition,
     bool ShouldSwitchRefreshRate,
-    uint? TargetRefreshRateHz);
+    uint? TargetRefreshRateHz,
+    bool BoostFanCoolingOnly = false,
+    bool IsFanCoolingTransition = false,
+    AdaptiveTier? PreviousTier = null);

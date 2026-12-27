@@ -28,7 +28,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly SmartAutoConfig _smartAutoConfig;
     private readonly AdaptivePerformanceEngine _adaptiveEngine;
     private readonly IForegroundAppMonitor _foregroundMonitor = new Win32ForegroundAppMonitor();
-    private readonly IWindowsPowerOverlayService _powerOverlayService = new WindowsPowerOverlayService();
+    private readonly IWindowsPowerOverlayService _powerOverlayService;
     private readonly ISystemActivityMonitor _activityMonitor = new Win32SystemActivityMonitor();
     private bool _isDisplayOff;
     private bool _smartAutoEnabled;
@@ -366,6 +366,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
         _controlAuditLog = new FileControlAuditLog();
+        _powerOverlayService = new WindowsPowerOverlayService(auditLog: _controlAuditLog);
         _smartAutoConfigService = new JsonSmartAutoConfigService(auditLog: _controlAuditLog);
         _smartAutoConfig = _smartAutoConfigService.Load();
         _adaptiveEngine = new AdaptivePerformanceEngine(_smartAutoConfig);
@@ -1191,7 +1192,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public async Task<MasterProfileResult> ApplyMasterProfileAsync(
         MasterProfileKind profile,
         bool isManualOverride = false,
-        bool includeRefreshRate = true)
+        bool includeRefreshRate = true,
+        string? overrideFanPresetName = null)
     {
         if (isManualOverride)
         {
@@ -1210,6 +1212,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             MasterProfileKind.Gaming => (165u, "Gaming", 55, 95, 115, CpuTurboBoostMode.Aggressive, 0, (int?)_smartAutoConfig.GamingGpuCapMHz, true, true),
             _ => (165u, "Balanced", 45, 65, 95, CpuTurboBoostMode.Aggressive, 50, (int?)null, false, false)
         };
+        if (!string.IsNullOrWhiteSpace(overrideFanPresetName))
+            fanPresetName = overrideFanPresetName;
 
         // 1. Display refresh rate (only when requested; Smart Auto load transitions pass includeRefreshRate: false)
         if (includeRefreshRate)
@@ -1345,23 +1349,65 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _ = ApplyMasterProfileAsync(mappedProfile, isManualOverride: false, includeRefreshRate: false);
     }
 
+    private async Task ApplyFanPresetOnlyAsync(string fanPresetName)
+    {
+        if (!FanControl.IsUnlocked || !FanControl.IsAvailable)
+            return;
+
+        var preset = FanControl.Presets.FirstOrDefault(p =>
+            string.Equals(p.Name, fanPresetName, StringComparison.OrdinalIgnoreCase));
+        if (preset is null)
+            return;
+
+        FanControl.SelectedPreset = preset;
+        var prevApplying = _isApplyingSmartAuto;
+        _isApplyingSmartAuto = true;
+        try
+        {
+            FanControl.ApplyPresetCommand.Execute(null);
+        }
+        finally
+        {
+            _isApplyingSmartAuto = prevApplying;
+        }
+
+        await FanControl.WaitForPendingOperationsAsync();
+    }
+
+    private static string GetFanPresetNameForTier(AdaptiveTier tier) => tier switch
+    {
+        AdaptiveTier.Study => "Silent Study",
+        AdaptiveTier.Entertainment => "Balanced",
+        AdaptiveTier.Editing => "Balanced",
+        AdaptiveTier.Gaming => "Gaming",
+        _ => "Balanced"
+    };
+
     private void EvaluateSmartAuto(double cpuLoadPercent)
     {
         var isOnAc = BatteryTelemetry.PowerSource?.Contains("AC", StringComparison.OrdinalIgnoreCase) ?? true;
         var proc = _foregroundMonitor.GetActiveProcessName();
         var isFullscreenD3d = _activityMonitor.IsFullscreenD3DActive();
+        var isBorderlessFullscreen = !isFullscreenD3d && _activityMonitor.IsBorderlessFullscreenActive();
+        var isMediaOrDisplayAwake = _activityMonitor.IsDisplayAwakeRequested();
         var idleSeconds = _activityMonitor.GetUserIdleSeconds();
+        var cpuTemp = _clv0001Snapshot?.CpuTempC;
+        var gpuTemp = _isNvidiaAvailable ? _clv0001Snapshot?.GpuEcTempC : null;
+        var nowUtc = DateTimeOffset.UtcNow;
+
         var decision = _adaptiveEngine.Evaluate(new AdaptiveTelemetrySnapshot(
             IsOnAcPower: isOnAc,
             CpuLoadPercent: cpuLoadPercent,
             Gpu3DLoadPercent: _gpuUsage,
             IsDgpuActive: _isNvidiaAvailable,
             ForegroundProcessName: proc,
-            TimestampUtc: DateTimeOffset.UtcNow,
+            TimestampUtc: nowUtc,
             MaxTempC: GetMaxThermalTemperatureC(),
             IsFullscreenD3D: isFullscreenD3d,
             UserIdleSeconds: idleSeconds,
-            IsDisplayOff: _isDisplayOff));
+            IsDisplayOff: _isDisplayOff,
+            IsBorderlessFullscreen: isBorderlessFullscreen,
+            IsMediaOrDisplayAwake: isMediaOrDisplayAwake));
 
         SmartAutoActiveTier = decision.Tier;
         _ = _powerOverlayService.ApplyOverlayForTier(decision.Tier, isOnBattery: !isOnAc);
@@ -1376,13 +1422,24 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         if (decision.IsTransition)
         {
+            var fromTier = decision.PreviousTier ?? decision.Tier;
+            var structuredLog = AdaptivePerformanceEngine.FormatTierTransitionLog(
+                nowUtc,
+                fromTier,
+                decision.Tier,
+                decision.Reason,
+                cpuTemp,
+                gpuTemp,
+                cpuLoadPercent,
+                _gpuUsage,
+                isOnAc);
             _controlAuditLog.Write(new ControlAuditEntry(
-                DateTimeOffset.UtcNow,
+                nowUtc,
                 "Smart Auto",
                 ControlAction.Applied,
+                fromTier.ToString(),
                 decision.Tier.ToString(),
-                decision.Tier.ToString(),
-                $"SmartAuto -> {decision.Tier} (trigger: {decision.Reason})"));
+                structuredLog));
 
             var mappedProfile = decision.Tier switch
             {
@@ -1393,7 +1450,31 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 _ => MasterProfileKind.Entertainment
             };
             // NEVER switch display refresh rate on load-only transitions; AC<->DC transitions are handled above.
-            _ = ApplyMasterProfileAsync(mappedProfile, isManualOverride: false, includeRefreshRate: false);
+            // If thermal cooling guardrail is active, keep fans on High-Cooling without raising PL1/PL2.
+            var fanOverride = decision.BoostFanCoolingOnly ? "Gaming" : null;
+            _ = ApplyMasterProfileAsync(mappedProfile, isManualOverride: false, includeRefreshRate: false, overrideFanPresetName: fanOverride);
+        }
+        else if (decision.IsFanCoolingTransition)
+        {
+            var targetFanPreset = decision.BoostFanCoolingOnly ? "Gaming" : GetFanPresetNameForTier(decision.Tier);
+            var structuredLog = AdaptivePerformanceEngine.FormatTierTransitionLog(
+                nowUtc,
+                decision.Tier,
+                decision.Tier,
+                $"{decision.Reason} (fan-only -> {targetFanPreset})",
+                cpuTemp,
+                gpuTemp,
+                cpuLoadPercent,
+                _gpuUsage,
+                isOnAc);
+            _controlAuditLog.Write(new ControlAuditEntry(
+                nowUtc,
+                "Smart Auto Fan Cooling",
+                ControlAction.Applied,
+                decision.BoostFanCoolingOnly ? GetFanPresetNameForTier(decision.Tier) : "Gaming",
+                targetFanPreset,
+                structuredLog));
+            _ = ApplyFanPresetOnlyAsync(targetFanPreset);
         }
 
         SmartAutoTriggerText = decision.Reason;

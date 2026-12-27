@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using G6ControlCenter.Models;
 
@@ -12,6 +13,7 @@ public interface IWindowsPowerOverlayService
 /// <summary>
 /// Pure Win32 Windows 10/11 Power Mode Overlay service (powrprof.dll!PowerSetActiveOverlayScheme)
 /// aligning Intel Thread Director (P-core / E-core scheduler) with Smart Auto tiers.
+/// Checks return codes and verifies read-back overlay where supported, logging at most one warning on failure.
 /// </summary>
 public sealed class WindowsPowerOverlayService : IWindowsPowerOverlayService
 {
@@ -22,17 +24,26 @@ public sealed class WindowsPowerOverlayService : IWindowsPowerOverlayService
 
     private readonly IPowerPlanControlBackend? _powerPlanBackend;
     private readonly Func<Guid, uint> _setOverlayNative;
+    private readonly Func<Guid?> _getActiveOverlayNative;
+    private readonly IControlAuditLog? _auditLog;
     private Guid? _lastAppliedOverlay;
+    private bool _overlayWarningLogged;
 
     public WindowsPowerOverlayService(
         IPowerPlanControlBackend? powerPlanBackend = null,
-        Func<Guid, uint>? setOverlayNative = null)
+        Func<Guid, uint>? setOverlayNative = null,
+        Func<Guid?>? getActiveOverlayNative = null,
+        IControlAuditLog? auditLog = null)
     {
         _powerPlanBackend = powerPlanBackend ?? new WindowsPowerPlanControlBackend();
         _setOverlayNative = setOverlayNative ?? PowerSetActiveOverlayScheme;
+        _getActiveOverlayNative = getActiveOverlayNative ?? TryReadActualOverlayNative;
+        _auditLog = auditLog;
     }
 
     public Guid? LastAppliedOverlay => _lastAppliedOverlay;
+    public Guid? VerifiedOverlay { get; private set; }
+    public string? LastErrorMessage { get; private set; }
     public bool DidSwitchToBalanced { get; private set; }
 
     public static Guid GetOverlayGuidForTier(AdaptiveTier tier, bool isOnBattery)
@@ -80,48 +91,192 @@ public sealed class WindowsPowerOverlayService : IWindowsPowerOverlayService
         try
         {
             var status = _setOverlayNative(target);
-            if (status == 0)
+            if (status != 0)
             {
-                _lastAppliedOverlay = target;
-                return true;
+                RecordWarningOnce($"PowerSetActiveOverlayScheme returned status 0x{status:X8} for {tier}.");
+                return false;
             }
 
+            var actual = _getActiveOverlayNative();
+            if (actual.HasValue && actual.Value != target)
+            {
+                VerifiedOverlay = actual.Value;
+                RecordWarningOnce($"Power overlay verification mismatch: expected {target}, active {actual.Value}.");
+                return false;
+            }
+
+            VerifiedOverlay = actual ?? target;
+            _lastAppliedOverlay = target;
+            LastErrorMessage = null;
+            return true;
+        }
+        catch (DllNotFoundException ex)
+        {
+            RecordWarningOnce($"powrprof.dll unavailable for PowerSetActiveOverlayScheme: {ex.Message}");
             return false;
         }
-        catch (DllNotFoundException)
+        catch (EntryPointNotFoundException ex)
         {
-            return false;
-        }
-        catch (EntryPointNotFoundException)
-        {
+            RecordWarningOnce($"PowerSetActiveOverlayScheme entry point missing on this Windows build: {ex.Message}");
             return false;
         }
     }
 
+    private void RecordWarningOnce(string message)
+    {
+        LastErrorMessage = message;
+        if (_overlayWarningLogged)
+            return;
+
+        _overlayWarningLogged = true;
+        try
+        {
+            _auditLog?.Write(new ControlAuditEntry(
+                DateTimeOffset.UtcNow,
+                "Windows Power Overlay",
+                ControlAction.Failed,
+                _lastAppliedOverlay?.ToString() ?? "Unknown",
+                "Overlay verify",
+                $"WARNING: {message}"));
+        }
+        catch
+        {
+            // Never fail Smart Auto evaluation due to audit log write failure.
+        }
+    }
+
+    private static Guid? TryReadActualOverlayNative()
+    {
+        try
+        {
+            return PowerGetActualOverlayScheme(out var actual) == 0 ? actual : null;
+        }
+        catch (DllNotFoundException) { return null; }
+        catch (EntryPointNotFoundException) { return null; }
+    }
+
     [DllImport("powrprof.dll", EntryPoint = "PowerSetActiveOverlayScheme")]
     private static extern uint PowerSetActiveOverlayScheme(Guid overlaySchemeGuid);
+
+    [DllImport("powrprof.dll", EntryPoint = "PowerGetActualOverlayScheme")]
+    private static extern uint PowerGetActualOverlayScheme(out Guid actualOverlayGuid);
 }
 
 public interface ISystemActivityMonitor
 {
     bool IsFullscreenD3DActive();
     double GetUserIdleSeconds();
+    bool IsBorderlessFullscreenActive() => false;
+    bool IsDisplayAwakeRequested() => false;
 }
 
 /// <summary>
 /// Zero-allocation Win32 activity monitor:
 /// - shell32.dll!SHQueryUserNotificationState (QUNS_RUNNING_D3D_FULL_SCREEN == 3)
+/// - user32.dll borderless fullscreen fallback (GetForegroundWindow + GetWindowRect vs GetMonitorInfo rcMonitor)
+/// - powrprof.dll!CallNtPowerInformation(SystemExecutionState) for ES_DISPLAY_REQUIRED playback detection
 /// - user32.dll!GetLastInputInfo (elapsed idle seconds since last keyboard/mouse input)
 /// </summary>
 public sealed class Win32SystemActivityMonitor : ISystemActivityMonitor
 {
     private const int QunsRunningD3dFullScreen = 3;
+    private const uint MonitorDefaultToNearest = 2;
+    private const int SystemExecutionStateInfoLevel = 16;
+    public const uint EsDisplayRequired = 0x00000002u;
+
+    private static readonly string[] IgnoredShellClasses =
+    [
+        "Progman",
+        "WorkerW",
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+        "Windows.UI.Core.CoreWindow"
+    ];
+
+    public static bool IsWindowCoveringMonitor(
+        int winLeft, int winTop, int winRight, int winBottom,
+        int monLeft, int monTop, int monRight, int monBottom,
+        string? className)
+    {
+        if (!string.IsNullOrEmpty(className) &&
+            IgnoredShellClasses.Contains(className, StringComparer.OrdinalIgnoreCase))
+            return false;
+
+        var monWidth = monRight - monLeft;
+        var monHeight = monBottom - monTop;
+        if (monWidth <= 0 || monHeight <= 0)
+            return false;
+
+        return winLeft <= monLeft &&
+               winTop <= monTop &&
+               winRight >= monRight &&
+               winBottom >= monBottom;
+    }
+
+    public static bool HasDisplayRequiredFlag(uint executionState) =>
+        (executionState & EsDisplayRequired) != 0;
 
     public bool IsFullscreenD3DActive()
     {
         try
         {
             return SHQueryUserNotificationState(out var state) == 0 && state == QunsRunningD3dFullScreen;
+        }
+        catch (DllNotFoundException) { return false; }
+        catch (EntryPointNotFoundException) { return false; }
+    }
+
+    public bool IsBorderlessFullscreenActive()
+    {
+        try
+        {
+            var hwnd = GetForegroundWindow();
+            if (hwnd == nint.Zero || !IsWindowVisible(hwnd) || IsIconic(hwnd))
+                return false;
+
+            var classBuf = ArrayPool<char>.Shared.Rent(64);
+            string className;
+            try
+            {
+                var len = GetClassName(hwnd, classBuf, 64);
+                className = len > 0 ? new string(classBuf, 0, len) : string.Empty;
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(classBuf);
+            }
+
+            if (!GetWindowRect(hwnd, out var winRect))
+                return false;
+
+            var hMonitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+            if (hMonitor == nint.Zero)
+                return false;
+
+            var monInfo = new MONITORINFO { cbSize = (uint)Marshal.SizeOf<MONITORINFO>() };
+            if (!GetMonitorInfo(hMonitor, ref monInfo))
+                return false;
+
+            return IsWindowCoveringMonitor(
+                winRect.Left, winRect.Top, winRect.Right, winRect.Bottom,
+                monInfo.rcMonitor.Left, monInfo.rcMonitor.Top, monInfo.rcMonitor.Right, monInfo.rcMonitor.Bottom,
+                className);
+        }
+        catch (DllNotFoundException) { return false; }
+        catch (EntryPointNotFoundException) { return false; }
+    }
+
+    public bool IsDisplayAwakeRequested()
+    {
+        try
+        {
+            var status = CallNtPowerInformation(
+                SystemExecutionStateInfoLevel,
+                nint.Zero,
+                0,
+                out uint executionState,
+                sizeof(uint));
+            return status == 0 && HasDisplayRequiredFlag(executionState);
         }
         catch (DllNotFoundException) { return false; }
         catch (EntryPointNotFoundException) { return false; }
@@ -149,10 +304,61 @@ public sealed class Win32SystemActivityMonitor : ISystemActivityMonitor
         public uint dwTime;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MONITORINFO
+    {
+        public uint cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+    }
+
     [DllImport("shell32.dll")]
     private static extern int SHQueryUserNotificationState(out int pquns);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(nint hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(nint hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(nint hWnd, [Out] char[] lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetWindowRect(nint hWnd, out RECT lpRect);
+
+    [DllImport("user32.dll")]
+    private static extern nint MonitorFromWindow(nint hwnd, uint dwFlags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(nint hMonitor, ref MONITORINFO lpmi);
+
+    [DllImport("powrprof.dll")]
+    private static extern int CallNtPowerInformation(
+        int informationLevel,
+        nint inputBuffer,
+        uint inputBufferLength,
+        out uint outputBuffer,
+        uint outputBufferLength);
 }

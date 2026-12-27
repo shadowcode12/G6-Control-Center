@@ -5,7 +5,10 @@ namespace G6ControlCenter.Services;
 /// <summary>
 /// Pure, unit-testable adaptive performance state machine (Smart Auto v2) with:
 /// - EMA load smoothing (alpha = 0.35) to ignore brief 1s spikes
-/// - Thermal-aware guardrail (MaxTempC >= 82°C sustained 8s -> Editing/High-Cooling)
+/// - Thermal-aware cooling-only guardrail (MaxTempC >= 82°C sustained 6s -> boost fans ONLY, never PL1/PL2)
+/// - Cooldown hysteresis (< 65°C for 15s) before stepping fans back down
+/// - Borderless-windowed fullscreen game detection (requires dGPU >= 20%)
+/// - Media / display-awake guard blocking 5m idle drop during active playback
 /// - Anti-flapping hysteresis (scale-up dwell / 25s scale-down cooldown)
 /// - Zero-flicker AC/Battery-only display refresh switching
 /// </summary>
@@ -48,6 +51,7 @@ public sealed class AdaptivePerformanceEngine
     private double _smoothedCpuLoad;
     private double _smoothedGpuLoad;
     private DateTimeOffset? _highTempSinceUtc;
+    private DateTimeOffset? _guardrailCoolSinceUtc;
     private bool _thermalGuardrailActive;
     private DateTimeOffset? _coolTempSinceUtc;
     private bool _thermalCooldownHoldActive;
@@ -81,9 +85,31 @@ public sealed class AdaptivePerformanceEngine
         return trimmed.ToLowerInvariant();
     }
 
+    public static string FormatTierTransitionLog(
+        DateTimeOffset timestampUtc,
+        AdaptiveTier fromTier,
+        AdaptiveTier toTier,
+        string reason,
+        double? cpuTempC,
+        double? gpuTempC,
+        double cpuLoadPercent,
+        double gpuLoadPercent,
+        bool isOnAcPower)
+    {
+        var cpuTemp = cpuTempC is double ct ? $"{ct:0.0}°C" : "N/A";
+        var gpuTemp = gpuTempC is double gt ? $"{gt:0.0}°C" : "N/A";
+        var power = isOnAcPower ? "AC" : "DC";
+        return $"{timestampUtc.ToUniversalTime():O} | {fromTier} -> {toTier} | Reason: {reason} | " +
+               $"CPU Temp: {cpuTemp} | GPU Temp: {gpuTemp} | CPU Load: {cpuLoadPercent:0}% | " +
+               $"GPU Load: {gpuLoadPercent:0}% | Power: {power}";
+    }
+
     public AdaptiveTierDecision Evaluate(AdaptiveTelemetrySnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
+
+        var previousTier = CurrentAppliedTier;
+        var previousThermalGuardrail = _thermalGuardrailActive;
 
         // 0. Smooth CPU / GPU utilization with Exponential Moving Average (alpha = 0.35)
         if (!_hasEmaSample)
@@ -117,36 +143,55 @@ public sealed class AdaptivePerformanceEngine
         {
             _pendingTier = null;
             _highTempSinceUtc = null;
+            _guardrailCoolSinceUtc = null;
             _thermalGuardrailActive = false;
             _coolTempSinceUtc = null;
             _thermalCooldownHoldActive = false;
             var isTransition = CurrentAppliedTier != AdaptiveTier.Study;
             CurrentAppliedTier = AdaptiveTier.Study;
             LastReason = "On Battery";
-            return new AdaptiveTierDecision(AdaptiveTier.Study, LastReason, isTransition, shouldSwitchRefresh, targetRefresh);
+            return new AdaptiveTierDecision(
+                AdaptiveTier.Study,
+                LastReason,
+                isTransition,
+                shouldSwitchRefresh,
+                targetRefresh,
+                BoostFanCoolingOnly: false,
+                IsFanCoolingTransition: previousThermalGuardrail,
+                PreviousTier: previousTier);
         }
 
-        // 3. Evaluate thermal-aware guardrail on AC power
+        // 3. Evaluate thermal-aware guardrails on AC power
         if (snapshot.MaxTempC is double maxTemp)
         {
+            // Thermal cooling boost guardrail: >= 82°C for 6s -> boost ONLY fan profile,
+            // never raise PL1/PL2. Hold until < 65°C for 15s.
             if (maxTemp >= ThermalEscalateThresholdC)
             {
+                _guardrailCoolSinceUtc = null;
                 _highTempSinceUtc ??= snapshot.TimestampUtc;
                 if (snapshot.TimestampUtc - _highTempSinceUtc.Value >= ThermalGuardrailDwell)
                     _thermalGuardrailActive = true;
             }
-            else if (maxTemp < ThermalReleaseThresholdC)
+            else if (maxTemp < ThermalCooldownClearC)
             {
                 _highTempSinceUtc = null;
-                _thermalGuardrailActive = false;
+                if (_thermalGuardrailActive)
+                {
+                    _guardrailCoolSinceUtc ??= snapshot.TimestampUtc;
+                    if (snapshot.TimestampUtc - _guardrailCoolSinceUtc.Value >= ThermalCooldownClearDuration)
+                        _thermalGuardrailActive = false;
+                }
             }
             else
             {
-                // Between 70°C and 82°C: reset escalation timer if not yet active, keep active if already triggered.
+                // Between 65°C and 82°C: reset both timers; keep active guardrail latched until cooled < 65°C for 15s.
+                _guardrailCoolSinceUtc = null;
                 if (!_thermalGuardrailActive)
                     _highTempSinceUtc = null;
             }
-            // Thermal Cooldown Guard: prevent Silent Study fan drop while >= 68°C until < 65°C for 15s
+
+            // Thermal Cooldown Guard: prevent stepping down to Silent Study while >= 68°C until < 65°C for 15s
             if (maxTemp >= ThermalCooldownHoldC)
             {
                 _thermalCooldownHoldActive = true;
@@ -166,22 +211,28 @@ public sealed class AdaptivePerformanceEngine
         else
         {
             _highTempSinceUtc = null;
+            _guardrailCoolSinceUtc = null;
             _thermalGuardrailActive = false;
             _coolTempSinceUtc = null;
             _thermalCooldownHoldActive = false;
         }
 
-        // 4. Determine candidate tier on AC power using smoothed utilization + thermal guardrail
-        var (candidateTier, reason, dwellRequired) = ClassifyAcTier(snapshot);
+        var isFanCoolingTransition = _thermalGuardrailActive != previousThermalGuardrail;
 
-        // Thermal guardrail overrides light tiers immediately once sustained 6s
-        if (_thermalGuardrailActive && candidateTier < AdaptiveTier.Editing)
+        // 4. Determine candidate tier on AC power using smoothed utilization
+        var (candidateTier, reason, dwellRequired) = ClassifyAcTier(snapshot);
+        var isMediaPlaybackActive = snapshot.IsMediaOrDisplayAwake ||
+                                    snapshot.IsFullscreenD3D ||
+                                    snapshot.IsBorderlessFullscreen;
+
+        // Thermal guardrail NEVER raises the performance/power-limit tier; it only boosts fan cooling.
+        if (_thermalGuardrailActive)
         {
-            candidateTier = AdaptiveTier.Editing;
-            reason = $"Thermal guardrail ({snapshot.MaxTempC:0}°C)";
-            dwellRequired = TimeSpan.Zero;
+            reason = $"Thermal guardrail ({snapshot.MaxTempC:0}°C · fans boosted)";
         }
-        else if (_thermalCooldownHoldActive && candidateTier == AdaptiveTier.Study)
+        else if (_thermalCooldownHoldActive &&
+                 candidateTier == AdaptiveTier.Study &&
+                 CurrentAppliedTier > AdaptiveTier.Study)
         {
             candidateTier = AdaptiveTier.Entertainment;
             reason = $"Thermal cooldown hold ({snapshot.MaxTempC:0}°C)";
@@ -192,6 +243,13 @@ public sealed class AdaptivePerformanceEngine
             candidateTier = AdaptiveTier.Study;
             reason = "Display Off · Eco";
             dwellRequired = TimeSpan.Zero;
+        }
+        else if (snapshot.UserIdleSeconds >= UserIdleEcoSeconds && isMediaPlaybackActive)
+        {
+            if (candidateTier == AdaptiveTier.Study && CurrentAppliedTier > AdaptiveTier.Study)
+                candidateTier = CurrentAppliedTier;
+            reason = "Media / display-awake active (idle drop held)";
+            dwellRequired = ScaleDownCooldown;
         }
         else if (snapshot.UserIdleSeconds >= UserIdleEcoSeconds &&
                  _smoothedCpuLoad < 20.0 &&
@@ -207,10 +265,18 @@ public sealed class AdaptivePerformanceEngine
         {
             _pendingTier = null;
             LastReason = reason;
-            return new AdaptiveTierDecision(CurrentAppliedTier, reason, IsTransition: false, shouldSwitchRefresh, targetRefresh);
+            return new AdaptiveTierDecision(
+                CurrentAppliedTier,
+                reason,
+                IsTransition: false,
+                shouldSwitchRefresh,
+                targetRefresh,
+                BoostFanCoolingOnly: _thermalGuardrailActive,
+                IsFanCoolingTransition: isFanCoolingTransition,
+                PreviousTier: previousTier);
         }
 
-        // 5. Enforce anti-flapping hysteresis (honor immediate TimeSpan.Zero overrides for thermal/display-off/idle-eco)
+        // 5. Enforce anti-flapping hysteresis (honor immediate TimeSpan.Zero overrides for display-off/idle-eco)
         var isScaleUp = candidateTier > CurrentAppliedTier;
         var requiredDwell = dwellRequired == TimeSpan.Zero
             ? TimeSpan.Zero
@@ -221,7 +287,15 @@ public sealed class AdaptivePerformanceEngine
             CurrentAppliedTier = candidateTier;
             LastReason = reason;
             _pendingTier = null;
-            return new AdaptiveTierDecision(CurrentAppliedTier, LastReason, IsTransition: true, shouldSwitchRefresh, targetRefresh);
+            return new AdaptiveTierDecision(
+                CurrentAppliedTier,
+                LastReason,
+                IsTransition: true,
+                shouldSwitchRefresh,
+                targetRefresh,
+                BoostFanCoolingOnly: _thermalGuardrailActive,
+                IsFanCoolingTransition: isFanCoolingTransition,
+                PreviousTier: previousTier);
         }
 
         if (_pendingTier != candidateTier)
@@ -229,23 +303,47 @@ public sealed class AdaptivePerformanceEngine
             _pendingTier = candidateTier;
             _pendingSinceUtc = snapshot.TimestampUtc;
             _pendingReason = reason;
-            return new AdaptiveTierDecision(CurrentAppliedTier, reason, IsTransition: false, shouldSwitchRefresh, targetRefresh);
+            return new AdaptiveTierDecision(
+                CurrentAppliedTier,
+                reason,
+                IsTransition: false,
+                shouldSwitchRefresh,
+                targetRefresh,
+                BoostFanCoolingOnly: _thermalGuardrailActive,
+                IsFanCoolingTransition: isFanCoolingTransition,
+                PreviousTier: previousTier);
         }
 
         var elapsed = snapshot.TimestampUtc - _pendingSinceUtc;
         if (elapsed >= requiredDwell)
         {
             CurrentAppliedTier = candidateTier;
-            LastReason = _pendingReason;
+            LastReason = _thermalGuardrailActive ? reason : _pendingReason;
             _pendingTier = null;
-            return new AdaptiveTierDecision(CurrentAppliedTier, LastReason, IsTransition: true, shouldSwitchRefresh, targetRefresh);
+            return new AdaptiveTierDecision(
+                CurrentAppliedTier,
+                LastReason,
+                IsTransition: true,
+                shouldSwitchRefresh,
+                targetRefresh,
+                BoostFanCoolingOnly: _thermalGuardrailActive,
+                IsFanCoolingTransition: isFanCoolingTransition,
+                PreviousTier: previousTier);
         }
 
         var remaining = (int)Math.Ceiling((requiredDwell - elapsed).TotalSeconds);
         LastReason = isScaleUp
             ? $"{reason} (verifying {remaining}s)"
             : $"{reason} (cooling {remaining}s)";
-        return new AdaptiveTierDecision(CurrentAppliedTier, LastReason, IsTransition: false, shouldSwitchRefresh, targetRefresh);
+        return new AdaptiveTierDecision(
+            CurrentAppliedTier,
+            LastReason,
+            IsTransition: false,
+            shouldSwitchRefresh,
+            targetRefresh,
+            BoostFanCoolingOnly: _thermalGuardrailActive,
+            IsFanCoolingTransition: isFanCoolingTransition,
+            PreviousTier: previousTier);
     }
 
     public void ResetTo(AdaptiveTier tier, string reason)
@@ -254,6 +352,7 @@ public sealed class AdaptivePerformanceEngine
         LastReason = reason;
         _pendingTier = null;
         _highTempSinceUtc = null;
+        _guardrailCoolSinceUtc = null;
         _thermalGuardrailActive = false;
         _coolTempSinceUtc = null;
         _thermalCooldownHoldActive = false;
@@ -269,12 +368,19 @@ public sealed class AdaptivePerformanceEngine
         if (!string.IsNullOrEmpty(proc) && IsGameProcess(proc))
             return (AdaptiveTier.Gaming, $"Game process ({proc}.exe)", ForegroundAppDwell);
 
-        // Fullscreen D3D game detection (requires active dGPU load so fullscreen video on iGPU routes to Entertainment)
-        if (snapshot.IsFullscreenD3D)
+        // Fullscreen D3D or borderless-windowed fullscreen game detection
+        // (requires active dGPU load >= 20% so fullscreen video on iGPU routes to Entertainment)
+        if (snapshot.IsFullscreenD3D || snapshot.IsBorderlessFullscreen)
         {
+            var isExclusiveD3d = snapshot.IsFullscreenD3D;
             if (snapshot.IsDgpuActive && _smoothedGpuLoad >= FullscreenGameMinDgpuLoadPercent)
-                return (AdaptiveTier.Gaming, $"Fullscreen D3D game (dGPU {_smoothedGpuLoad:0}%)", ForegroundAppDwell);
-            return (AdaptiveTier.Entertainment, "Fullscreen video / iGPU", ScaleUpDwell);
+            {
+                var label = isExclusiveD3d ? "Fullscreen D3D game" : "Borderless fullscreen game";
+                return (AdaptiveTier.Gaming, $"{label} (dGPU {_smoothedGpuLoad:0}%)", ForegroundAppDwell);
+            }
+
+            var videoLabel = isExclusiveD3d ? "Fullscreen video / iGPU" : "Borderless fullscreen video / iGPU";
+            return (AdaptiveTier.Entertainment, videoLabel, ScaleUpDwell);
         }
 
         // External HDMI / awake dGPU protection: require >= 45% sustained 3D load

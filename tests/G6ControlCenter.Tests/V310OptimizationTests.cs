@@ -120,7 +120,7 @@ public sealed class V310OptimizationTests
         Assert.True(engine.SmoothedCpuLoadPercent < 25.0);
         Assert.False(spike.IsTransition);
 
-        // Sustained >= 82°C for 6s on AC -> thermal guardrail escalates to Editing even at 15% CPU
+        // Sustained >= 82°C for 6s on AC -> boosts ONLY fan cooling without escalating tier/PL1/PL2 to Editing
         _ = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 15, 0, false, "", T0.AddSeconds(2), MaxTempC: 84));
         var after4s = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 15, 0, false, "", T0.AddSeconds(6), MaxTempC: 85));
         Assert.False(engine.IsThermalGuardrailActive);
@@ -128,13 +128,19 @@ public sealed class V310OptimizationTests
 
         var after6s = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 15, 0, false, "", T0.AddSeconds(8), MaxTempC: 85));
         Assert.True(engine.IsThermalGuardrailActive);
-        Assert.True(after6s.IsTransition);
-        Assert.Equal(AdaptiveTier.Editing, after6s.Tier);
+        Assert.False(after6s.IsTransition);
+        Assert.True(after6s.BoostFanCoolingOnly);
+        Assert.True(after6s.IsFanCoolingTransition);
+        Assert.Equal(AdaptiveTier.Study, after6s.Tier);
         Assert.Contains("Thermal guardrail", after6s.Reason, StringComparison.Ordinal);
 
-        // Cool below 70°C -> releases guardrail
-        _ = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 10, 0, false, "", T0.AddSeconds(11), MaxTempC: 65));
+        // Cooldown hysteresis: < 65°C must persist for 15s before stepping fans back down
+        _ = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 10, 0, false, "", T0.AddSeconds(11), MaxTempC: 64));
+        Assert.True(engine.IsThermalGuardrailActive);
+        var cleared = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 10, 0, false, "", T0.AddSeconds(27), MaxTempC: 64));
         Assert.False(engine.IsThermalGuardrailActive);
+        Assert.True(cleared.IsFanCoolingTransition);
+        Assert.False(cleared.BoostFanCoolingOnly);
     }
 
     [Fact]
