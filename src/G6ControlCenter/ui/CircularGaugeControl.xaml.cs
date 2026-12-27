@@ -32,13 +32,19 @@ public partial class CircularGaugeControl : UserControl
         nameof(Size), typeof(double), typeof(CircularGaugeControl),
         new PropertyMetadata(96.0, OnGeometryChanged));
 
+    private static readonly SolidColorBrush DefaultTrackBrush = CreateFrozenBrush(0x1E, 0x29, 0x3B);
+    private static readonly SolidColorBrush DefaultArcBrush = CreateFrozenBrush(0x10, 0xB9, 0x81);
+    private double _lastTrackSize = double.NaN;
+    private double _lastTrackThickness = double.NaN;
+    private double _lastArcRatio = double.NaN;
+
     public static readonly DependencyProperty TrackBrushProperty = DependencyProperty.Register(
         nameof(TrackBrush), typeof(Brush), typeof(CircularGaugeControl),
-        new PropertyMetadata(new SolidColorBrush(Color.FromRgb(0x1E, 0x29, 0x3B))));
+        new PropertyMetadata(DefaultTrackBrush));
 
     public static readonly DependencyProperty ArcBrushProperty = DependencyProperty.Register(
         nameof(ArcBrush), typeof(Brush), typeof(CircularGaugeControl),
-        new PropertyMetadata(new SolidColorBrush(Color.FromRgb(0x10, 0xB9, 0x81))));
+        new PropertyMetadata(DefaultArcBrush));
 
     public static readonly DependencyProperty PrimaryTextProperty = DependencyProperty.Register(
         nameof(PrimaryText), typeof(string), typeof(CircularGaugeControl),
@@ -51,7 +57,8 @@ public partial class CircularGaugeControl : UserControl
     public CircularGaugeControl()
     {
         InitializeComponent();
-        Loaded += (_, _) => UpdateGeometry();
+        Loaded += (_, _) => UpdateGeometry(force: true);
+        IsVisibleChanged += (_, e) => { if (e.NewValue is true) UpdateGeometry(force: true); };
     }
 
     public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
@@ -67,21 +74,40 @@ public partial class CircularGaugeControl : UserControl
     private static void OnGeometryChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         if (d is CircularGaugeControl gauge)
-            gauge.UpdateGeometry();
+            gauge.UpdateGeometry(force: false);
     }
 
-    private void UpdateGeometry()
+    private void UpdateGeometry(bool force)
     {
+        if (!force && !IsVisible)
+            return;
+
         var size = Math.Max(24.0, Size);
         var radius = Math.Max(8.0, (size - StrokeThickness) / 2.0 - 1.0);
         var center = new Point(size / 2.0, size / 2.0);
 
-        TrackPath.Data = BuildArc(center, radius, StartAngleDeg, SweepAngleDeg);
+        if (force || Math.Abs(_lastTrackSize - size) > 0.01 || Math.Abs(_lastTrackThickness - StrokeThickness) > 0.01)
+        {
+            TrackPath.Data = BuildArc(center, radius, StartAngleDeg, SweepAngleDeg);
+            _lastTrackSize = size;
+            _lastTrackThickness = StrokeThickness;
+        }
 
         var range = Maximum - Minimum;
         var ratio = range > 0 ? Math.Clamp((Value - Minimum) / range, 0.0, 1.0) : 0.0;
+        if (!force && !double.IsNaN(_lastArcRatio) && Math.Abs(_lastArcRatio - ratio) < 0.0025)
+            return;
+
+        _lastArcRatio = ratio;
         var sweep = ratio * SweepAngleDeg;
         ArcPath.Data = sweep > 0.5 ? BuildArc(center, radius, StartAngleDeg, sweep) : Geometry.Empty;
+    }
+
+    private static SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
     }
 
     private static Geometry BuildArc(Point center, double radius, double startAngleDeg, double sweepAngleDeg)

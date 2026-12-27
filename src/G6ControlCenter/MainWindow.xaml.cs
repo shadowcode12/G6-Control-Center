@@ -1,6 +1,8 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using G6ControlCenter.Services;
 using G6ControlCenter.UI;
@@ -14,6 +16,13 @@ public partial class MainWindow : Window
     private readonly WorkspaceScrollResetHandler _scrollResetHandler;
     private readonly TrayIconService _trayIcon = new();
     private readonly WindowExitLifecycle _exitLifecycle = new();
+    private const int WmPowerBroadcast = 0x0218;
+    private const int PbtPowerSettingChange = 0x8013;
+    private const int DeviceNotifyWindowHandle = 0;
+    private static Guid GuidConsoleDisplayState = new("6fe69556-704a-47a0-8f24-c28d936fda47");
+
+    private HwndSource? _hwndSource;
+    private nint _displayNotifyHandle;
     private bool _isClosed;
     private bool _shutdownInvoked;
 
@@ -42,6 +51,8 @@ public partial class MainWindow : Window
 
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.FanControl.PropertyChanged += OnFanControlPropertyChanged;
+        Activated += (_, _) => _viewModel.SetWindowFocused(true);
+        Deactivated += (_, _) => _viewModel.SetWindowFocused(false);
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -59,7 +70,52 @@ public partial class MainWindow : Window
         }
 
         _viewModel.Start();
+
+        // Register WM_POWERBROADCAST display-state notification for zero-write RGB suspend on screen off
+        try
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != nint.Zero)
+            {
+                _hwndSource = HwndSource.FromHwnd(hwnd);
+                _hwndSource?.AddHook(WndProc);
+                _displayNotifyHandle = RegisterPowerSettingNotification(hwnd, ref GuidConsoleDisplayState, DeviceNotifyWindowHandle);
+            }
+        }
+        catch (Exception ex)
+        {
+            App.LogLifecycleException("RegisterPowerSettingNotification", ex);
+        }
     }
+
+    private nint WndProc(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        if (msg == WmPowerBroadcast && wParam.ToInt32() == PbtPowerSettingChange && lParam != nint.Zero)
+        {
+            try
+            {
+                var settingGuid = Marshal.PtrToStructure<Guid>(lParam);
+                if (settingGuid == GuidConsoleDisplayState)
+                {
+                    // POWERBROADCAST_SETTING layout: Guid (16) + DWORD DataLength (4) + Data[0] (offset 20)
+                    var displayState = Marshal.ReadInt32(lParam, 20);
+                    _viewModel.SetDisplayOn(displayState != 0);
+                }
+            }
+            catch
+            {
+                // Keep WndProc strictly non-throwing
+            }
+        }
+        return nint.Zero;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern nint RegisterPowerSettingNotification(nint hRecipient, ref Guid powerSettingGuid, int flags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnregisterPowerSettingNotification(nint handle);
 
     public void RequestFullExit()
     {
@@ -128,7 +184,7 @@ public partial class MainWindow : Window
             if (_isClosed || IsDispatcherShuttingDown)
                 return;
 
-            _viewModel.IsMinimizedToTray = false;
+            _viewModel.SetWindowMinimizedToTray(false);
             if (!IsVisible)
                 Show();
             if (WindowState == WindowState.Minimized)
@@ -145,7 +201,7 @@ public partial class MainWindow : Window
         if (_isClosed || IsDispatcherShuttingDown || !_exitLifecycle.CanHideToTray())
             return;
 
-        _viewModel.IsMinimizedToTray = true;
+        _viewModel.SetWindowMinimizedToTray(true);
         _trayIcon.Show();
         SyncTrayIcon();
         Hide();
@@ -309,6 +365,14 @@ public partial class MainWindow : Window
         App.MarkShutdownInProgress();
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel.FanControl.PropertyChanged -= OnFanControlPropertyChanged;
+        if (_displayNotifyHandle != nint.Zero)
+        {
+            try { _ = UnregisterPowerSettingNotification(_displayNotifyHandle); }
+            catch { }
+            _displayNotifyHandle = nint.Zero;
+        }
+        _hwndSource?.RemoveHook(WndProc);
+        _hwndSource = null;
         DisposeTrayIconSafely();
         _scrollResetHandler.Dispose();
         _viewModel.Dispose();

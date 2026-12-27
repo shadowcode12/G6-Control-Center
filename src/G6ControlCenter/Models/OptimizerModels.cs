@@ -3,16 +3,24 @@ namespace G6ControlCenter.Models;
 public sealed record RamSummary(
     double TotalMB,
     double UsedMB,
-    double FreeMB,
-    double StandbyEstimatedMB,
+    double AvailableMB,
+    double SystemCacheMB,
     double UsedPercent,
-    double FreePercent,
-    double StandbyPercent,
+    double AvailablePercent,
+    double SystemCachePercent,
     int BackgroundAppCount)
 {
-    public string UsedLabel => $"{UsedMB / 1024.0:0.0} GB ({UsedPercent:0}%)";
-    public string FreeLabel => $"{FreeMB / 1024.0:0.0} GB ({FreePercent:0}%)";
-    public string StandbyLabel => $"{StandbyEstimatedMB / 1024.0:0.0} GB ({StandbyPercent:0}%)";
+    public double TotalGB => TotalMB / 1024.0;
+    public double InUseGB => UsedMB / 1024.0;
+    public double AvailableGB => AvailableMB / 1024.0;
+    public double SystemCacheGB => SystemCacheMB / 1024.0;
+
+    public string UsedLabel => $"{InUseGB:0.0} GB ({UsedPercent:0}%)";
+    public string AvailableLabel => $"{AvailableGB:0.0} GB ({AvailablePercent:0}%)";
+    public string SystemCacheLabel => $"{SystemCacheGB:0.0} GB ({SystemCachePercent:0}%)";
+    // Backward-compatible aliases
+    public string FreeLabel => AvailableLabel;
+    public string StandbyLabel => SystemCacheLabel;
 }
 
 public sealed record RamCleanResult(

@@ -439,7 +439,11 @@ public sealed class TrayIconService : ITrayIconService
         bool isArmed,
         string? smartAutoTier = null)
     {
-        CurrentTooltip = FormatTooltip(cpuTemp, gpuEcTemp, cpuFanRpm, gpuFanRpm, isArmed, smartAutoTier);
+        var formatted = FormatTooltip(cpuTemp, gpuEcTemp, cpuFanRpm, gpuFanRpm, isArmed, smartAutoTier);
+        if (string.Equals(CurrentTooltip, formatted, StringComparison.Ordinal))
+            return;
+
+        CurrentTooltip = formatted;
         if (!IsDisposed && !IsTearingDown && _notifyIcon is not null)
             _notifyIcon.Text = CurrentTooltip;
     }

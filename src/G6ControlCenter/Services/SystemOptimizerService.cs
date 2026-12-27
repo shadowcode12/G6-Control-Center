@@ -11,7 +11,7 @@ public interface ISystemOptimizerService
     int BoostedProcessCount { get; }
     string StatusMessage { get; }
     string DiagnosticSummary { get; }
-    RamSummary GetRamSummary();
+    RamSummary GetRamSummary(bool includeProcessCount = true);
     IReadOnlyDictionary<string, double> GetRunningAppMemoryMB() => new Dictionary<string, double>();
     Task<RamCleanResult> CleanRamAsync(CancellationToken cancellationToken = default);
     Task<GamingBoostResult> ActivateGamingBoostAsync(IEnumerable<string> selectedAppProcessNames, CancellationToken cancellationToken = default);
@@ -168,46 +168,85 @@ public sealed class SystemOptimizerService : ISystemOptimizerService
                normalized.StartsWith("windowsdefender", StringComparison.OrdinalIgnoreCase);
     }
 
-    public RamSummary GetRamSummary()
+    public static RamSummary ComputeRamSummary(ulong totalBytes, ulong availableBytes, ulong systemCacheBytes, int backgroundAppCount)
     {
-        var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
-        double totalMB = 0;
-        double availMB = 0;
-        if (GlobalMemoryStatusEx(ref status))
+        const double bytesPerMB = 1024.0 * 1024.0;
+        var totalMB = totalBytes / bytesPerMB;
+        var availableMB = Math.Min(totalMB, availableBytes / bytesPerMB);
+        var inUseMB = Math.Max(0, totalMB - availableMB);
+        var cacheMB = Math.Min(totalMB, systemCacheBytes / bytesPerMB);
+
+        var usedPct = totalMB > 0 ? Math.Round(inUseMB * 100.0 / totalMB) : 0;
+        var availPct = totalMB > 0 ? Math.Round(availableMB * 100.0 / totalMB) : 0;
+        var cachePct = totalMB > 0 ? Math.Round(cacheMB * 100.0 / totalMB) : 0;
+
+        return new RamSummary(totalMB, inUseMB, availableMB, cacheMB, usedPct, availPct, cachePct, backgroundAppCount);
+    }
+
+    public RamSummary GetRamSummary(bool includeProcessCount = true)
+    {
+        ulong totalBytes = 0;
+        ulong availableBytes = 0;
+        ulong cacheBytes = 0;
+
+        var perfInfo = new PERFORMANCE_INFORMATION { cb = (uint)Marshal.SizeOf<PERFORMANCE_INFORMATION>() };
+        if (GetPerformanceInfo(out perfInfo, perfInfo.cb) && perfInfo.PhysicalTotal != 0 && perfInfo.PageSize != 0)
         {
-            totalMB = status.ullTotalPhys / (1024.0 * 1024.0);
-            availMB = status.ullAvailPhys / (1024.0 * 1024.0);
+            var pageSize = (ulong)perfInfo.PageSize;
+            totalBytes = (ulong)perfInfo.PhysicalTotal * pageSize;
+            availableBytes = (ulong)perfInfo.PhysicalAvailable * pageSize;
+            cacheBytes = (ulong)perfInfo.SystemCache * pageSize;
+        }
+        else
+        {
+            var status = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+            if (GlobalMemoryStatusEx(ref status))
+            {
+                totalBytes = status.ullTotalPhys;
+                availableBytes = status.ullAvailPhys;
+            }
         }
 
-        var usedMB = Math.Max(0, totalMB - availMB);
-        // Approximate standby/cache share cleanly as 35% of available physical memory (Windows API does not expose standby directly without SeProfileSingleProcessPrivilege)
-        var standbyEstMB = Math.Max(0, availMB * 0.35);
-        var freeMB = Math.Max(0, availMB - standbyEstMB);
-        var usedPct = totalMB > 0 ? usedMB * 100.0 / totalMB : 0;
-        var freePct = totalMB > 0 ? freeMB * 100.0 / totalMB : 0;
-        var standbyPct = totalMB > 0 ? standbyEstMB * 100.0 / totalMB : 0;
-
         var bgCount = 0;
-        try
+        if (includeProcessCount)
         {
-            var currentPid = Environment.ProcessId;
-            foreach (var proc in Process.GetProcesses())
+            try
             {
-                using (proc)
+                var currentPid = Environment.ProcessId;
+                var procs = Process.GetProcesses();
+                foreach (var proc in procs)
                 {
-                    if (proc.Id <= 4 || proc.Id == currentPid)
-                        continue;
-                    if (!IsProtectedProcess(proc.ProcessName))
-                        bgCount++;
+                    try
+                    {
+                        if (proc.Id > 4 && proc.Id != currentPid && !IsProtectedProcess(proc.ProcessName))
+                            bgCount++;
+                    }
+                    finally
+                    {
+                        proc.Dispose();
+                    }
                 }
             }
+            catch
+            {
+                // Ignore transient enumeration errors
+            }
+        }
+
+        return ComputeRamSummary(totalBytes, availableBytes, cacheBytes, bgCount);
+    }
+
+    public static void TrimOwnWorkingSetQuietly()
+    {
+        try
+        {
+            using var current = Process.GetCurrentProcess();
+            _ = SetProcessWorkingSetSize(current.Handle, (nint)(-1), (nint)(-1));
         }
         catch
         {
-            // Ignore transient enumeration errors
+            // Gentle working-set trim is strictly best-effort.
         }
-
-        return new RamSummary(totalMB, usedMB, freeMB, standbyEstMB, usedPct, freePct, standbyPct, bgCount);
     }
 
     public Task<RamCleanResult> CleanRamAsync(CancellationToken cancellationToken = default) =>
@@ -504,6 +543,29 @@ public sealed class SystemOptimizerService : ISystemOptimizerService
         public ulong ullAvailVirtual;
         public ulong ullAvailExtendedVirtual;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PERFORMANCE_INFORMATION
+    {
+        public uint cb;
+        public nuint CommitTotal;
+        public nuint CommitLimit;
+        public nuint CommitPeak;
+        public nuint PhysicalTotal;
+        public nuint PhysicalAvailable;
+        public nuint SystemCache;
+        public nuint KernelTotal;
+        public nuint KernelPaged;
+        public nuint KernelNonpaged;
+        public nuint PageSize;
+        public uint HandleCount;
+        public uint ProcessCount;
+        public uint ThreadCount;
+    }
+
+    [DllImport("psapi.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetPerformanceInfo(out PERFORMANCE_INFORMATION pPerformanceInformation, uint cb);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

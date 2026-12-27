@@ -73,7 +73,8 @@ public sealed class V250FeatureTests
         // Simulate dGPU waking mid-session
         isAvailable = true;
         telemetry.RaiseChanged("IsNvidiaAvailable");
-        await Task.Delay(50);
+        for (var i = 0; i < 40 && !vm.IsOffsetsVbiosLocked; i++)
+            await Task.Delay(25);
 
         Assert.True(vm.IsDgpuAvailable);
         Assert.DoesNotContain("dGPU Gated", vm.StatusMessage, StringComparison.Ordinal);

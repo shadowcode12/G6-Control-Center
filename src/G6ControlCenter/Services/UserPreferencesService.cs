@@ -6,6 +6,7 @@ namespace G6ControlCenter.Services;
 public sealed class UserPreferences
 {
     public bool MinimizeToTrayOnClose { get; set; } = true;
+    public bool PauseKeyboardEffectsOnBattery { get; set; } = false;
 }
 
 public interface IUserPreferencesService
@@ -41,7 +42,11 @@ public sealed class JsonUserPreferencesService : IUserPreferencesService
         get
         {
             lock (_gate)
-                return new UserPreferences { MinimizeToTrayOnClose = _current.MinimizeToTrayOnClose };
+                return new UserPreferences
+                {
+                    MinimizeToTrayOnClose = _current.MinimizeToTrayOnClose,
+                    PauseKeyboardEffectsOnBattery = _current.PauseKeyboardEffectsOnBattery
+                };
         }
     }
 
@@ -68,14 +73,22 @@ public sealed class JsonUserPreferencesService : IUserPreferencesService
         }
 
         lock (_gate)
-            _current = new UserPreferences { MinimizeToTrayOnClose = loaded.MinimizeToTrayOnClose };
+            _current = new UserPreferences
+            {
+                MinimizeToTrayOnClose = loaded.MinimizeToTrayOnClose,
+                PauseKeyboardEffectsOnBattery = loaded.PauseKeyboardEffectsOnBattery
+            };
         return Current;
     }
 
     public void Save(UserPreferences preferences)
     {
         ArgumentNullException.ThrowIfNull(preferences);
-        var snapshot = new UserPreferences { MinimizeToTrayOnClose = preferences.MinimizeToTrayOnClose };
+        var snapshot = new UserPreferences
+        {
+            MinimizeToTrayOnClose = preferences.MinimizeToTrayOnClose,
+            PauseKeyboardEffectsOnBattery = preferences.PauseKeyboardEffectsOnBattery
+        };
         lock (_gate)
             _current = snapshot;
 

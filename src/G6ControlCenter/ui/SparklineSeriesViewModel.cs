@@ -43,7 +43,7 @@ public sealed class SparklineSeriesViewModel : ObservableObject
 
     public int SampleCount => _history.Count;
 
-    public void Record(double? value, string displayValue)
+    public void Record(double? value, string displayValue, bool rebuildPoints = true)
     {
         var isAvailable = value is double sample && double.IsFinite(sample) && _history.Add(sample);
         if (!isAvailable)
@@ -57,8 +57,16 @@ public sealed class SparklineSeriesViewModel : ObservableObject
             StatusText = _history.Count < 2 ? "Collecting samples..." : $"{_history.Count} samples";
         }
 
-        Points = new PointCollection(_history.GetNormalizedPoints(Width, Height, _fixedMin, _fixedMax)
-            .Select(point => new Point(point.X, point.Y)));
+        if (rebuildPoints)
+            FlushPoints();
         OnPropertyChanged(nameof(SampleCount));
+    }
+
+    public void FlushPoints()
+    {
+        var points = new PointCollection(_history.GetNormalizedPoints(Width, Height, _fixedMin, _fixedMax)
+            .Select(point => new Point(point.X, point.Y)));
+        points.Freeze();
+        Points = points;
     }
 }

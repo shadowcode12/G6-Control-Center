@@ -9,12 +9,19 @@ public sealed class WmiPdhTelemetryProvider(IWmiQueryExecutor wmi, IPdhPerforman
     private const string CimV2 = @"ROOT\CIMV2";
     private const string Wmi = @"ROOT\WMI";
     private bool _disposed;
+    private TelemetryReading? _cachedMaxClock;
+    private (ProviderCapability Provider, IReadOnlyList<ThermalZoneReading> Zones)? _cachedThermal;
+    private ProviderCapability? _cachedClevoProbe;
 
     public ReadOnlyTelemetrySnapshot ReadSnapshot()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var maxClock = ReadMaximumClockSpeed();
+        // Cache static WMI metadata once to eliminate per-tick WMI RPC & GC churn.
+        _cachedMaxClock ??= ReadMaximumClockSpeed();
+        _cachedThermal ??= ReadThermalZones();
+        _cachedClevoProbe ??= ProbeClevoGet();
+
         var performance = pdh.Read();
         if (performance.Value is double performancePercent &&
             (!double.IsFinite(performancePercent) || performancePercent <= 0 || performancePercent > 300))
@@ -26,14 +33,12 @@ public sealed class WmiPdhTelemetryProvider(IWmiQueryExecutor wmi, IPdhPerforman
                 "Zero or out-of-range Processor Performance sample (valid range is up to 300%); display as N/A.");
         }
 
-        var thermal = ReadThermalZones();
-        var clevoProbe = ProbeClevoGet();
         return new ReadOnlyTelemetrySnapshot(
-            maxClock,
+            _cachedMaxClock,
             performance,
-            thermal.Provider,
-            thermal.Zones,
-            clevoProbe,
+            _cachedThermal.Value.Provider,
+            _cachedThermal.Value.Zones,
+            _cachedClevoProbe,
             DateTimeOffset.Now);
     }
 

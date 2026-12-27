@@ -30,25 +30,31 @@ public sealed class AdaptivePerformanceEngineTests
         var engine = new AdaptivePerformanceEngine();
         _ = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 10, 0, false, "", T0));
 
-        var start = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 40, 68, true, "", T0.AddSeconds(1)));
-        Assert.False(start.IsTransition);
+        // Feed sustained 68% GPU ticks so EMA (alpha = 0.35) ramps smoothly past 45% (at T+3s)
+        var t1 = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 40, 68, true, "", T0.AddSeconds(1)));
+        Assert.False(t1.IsTransition);
+        _ = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 40, 68, true, "", T0.AddSeconds(2)));
+        var crossed = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 40, 68, true, "", T0.AddSeconds(3)));
+        Assert.False(crossed.IsTransition);
 
-        var after4s = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 40, 68, true, "", T0.AddSeconds(5)));
+        var after4s = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 40, 68, true, "", T0.AddSeconds(7)));
         Assert.False(after4s.IsTransition);
 
-        var after5s = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 40, 68, true, "", T0.AddSeconds(6)));
+        var after5s = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 40, 68, true, "", T0.AddSeconds(8)));
         Assert.True(after5s.IsTransition);
         Assert.Equal(AdaptiveTier.Gaming, after5s.Tier);
         Assert.False(after5s.ShouldSwitchRefreshRate); // Never flicker refresh on load change!
 
-        // Drop load for 10 seconds -> holds Gaming
-        _ = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 10, 0, false, "", T0.AddSeconds(7)));
-        var hold = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 10, 0, false, "", T0.AddSeconds(17)));
+        // Drop load until EMA cools below thresholds, then verify 25s cooldown
+        var lowStart = T0.AddSeconds(9);
+        for (var i = 0; i < 6; i++)
+            _ = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 10, 0, false, "", lowStart.AddSeconds(i)));
+        var hold = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 10, 0, false, "", lowStart.AddSeconds(15)));
         Assert.Equal(AdaptiveTier.Gaming, hold.Tier);
         Assert.False(hold.IsTransition);
 
         // 25+ seconds sustained low load -> steps down cleanly to Study
-        var stepDown = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 10, 0, false, "", T0.AddSeconds(33)));
+        var stepDown = engine.Evaluate(new AdaptiveTelemetrySnapshot(true, 10, 0, false, "", lowStart.AddSeconds(40)));
         Assert.True(stepDown.IsTransition);
         Assert.Equal(AdaptiveTier.Study, stepDown.Tier);
         Assert.False(stepDown.ShouldSwitchRefreshRate);

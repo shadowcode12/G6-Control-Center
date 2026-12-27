@@ -45,12 +45,16 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
     private byte _keyboardGreen = 0xFF;
     private byte _keyboardBlue = 0xFF;
     private string _selectedColorName = "Pure White";
+    private string _customHexInput = "#FFFFFF";
+    private string _customHexError = string.Empty;
     private bool _keyboardAllZones = true;
     private bool _keyboardBootEffectEnabled = true;
     private KeyboardBrightnessLevel _selectedKeyboardBrightness = KeyboardBrightnessLevel.Percent50;
     private KeyboardLightingEffect _selectedKeyboardEffect = KeyboardLightingEffect.Static;
     private KeyboardEffectMode _activeKeyboardEffectMode = KeyboardEffectMode.Static;
     private KeyboardEffectSpeed _selectedKeyboardEffectSpeed = KeyboardEffectSpeed.Medium;
+    private bool _pauseKeyboardEffectsOnBattery;
+    private bool _lastIsOnBattery;
     private KeyboardSleepTimerOption _selectedKeyboardSleepTimer;
     private string _keyboardStatus = "Static · Pure White (#FFFFFF) · 50% brightness · Sleep Timer Off (unlock Keyboard Control to apply).";
 
@@ -202,6 +206,7 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
                 SetKeyboardEffectSpeed(parsed);
         }, _ => true);
         ApplyKeyboardColorCommand = new RelayCommand(_ => _ = ApplyKeyboardColorAsync(), _ => true);
+        ApplyCustomColorCommand = new RelayCommand(_ => _ = ApplyCustomHexColorAsync(), _ => true);
         ApplyKeyboardSleepTimerCommand = new RelayCommand(_ => _ = ApplyKeyboardSleepTimerAsync(), _ => true);
         ToggleKeyboardBootEffectCommand = new RelayCommand(_ => _ = ApplyKeyboardBootEffectAsync(), _ => true);
         ResetKeyboardDefaultCommand = new RelayCommand(_ => _ = ResetKeyboardDefaultAsync(), _ => true);
@@ -324,6 +329,8 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         : string.Join(", ", SupportedRefreshRates.Select(r => $"{r} Hz"));
     public uint? CurrentRefreshRate { get => _currentRefreshRate; private set => SetProperty(ref _currentRefreshRate, value); }
     public string CurrentRefreshRateLabel => CurrentRefreshRate is uint rate ? $"{rate} Hz" : "N/A";
+    public bool IsRefresh60HzActive => CurrentRefreshRate == 60;
+    public bool IsRefresh165HzActive => CurrentRefreshRate == 165;
     public string AlternateRefreshRateLabel => _displayRefreshService.GetAlternateRefreshRate() is uint alt
         ? $"Switch to {alt} Hz"
         : "Single Rate";
@@ -352,7 +359,68 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
     public KeyboardLightingEffect SelectedKeyboardEffect { get => _selectedKeyboardEffect; private set => SetProperty(ref _selectedKeyboardEffect, value); }
     public KeyboardEffectMode ActiveKeyboardEffectMode { get => _activeKeyboardEffectMode; private set => SetProperty(ref _activeKeyboardEffectMode, value); }
     public KeyboardEffectSpeed SelectedKeyboardEffectSpeed { get => _selectedKeyboardEffectSpeed; private set => SetProperty(ref _selectedKeyboardEffectSpeed, value); }
-    public string KeyboardSelectedReadout => $"{SelectedColorName} · {KeyboardHexPreview} · {ActiveKeyboardEffectMode}";
+    public string KeyboardSelectedReadout => ActiveKeyboardEffectMode == KeyboardEffectMode.Static
+        ? $"{SelectedColorName} · {KeyboardHexPreview} · Static"
+        : $"Dynamic · {ActiveKeyboardEffectMode} ({SelectedKeyboardEffectSpeed})";
+    public string KeyboardQuickSummary
+    {
+        get
+        {
+            if (_lightingEngine is { IsDisplayOffSuspended: true } && ActiveKeyboardEffectMode != KeyboardEffectMode.Static)
+                return "Suspended (Display Off)";
+            if (_lightingEngine is { IsPausedForBattery: true } && ActiveKeyboardEffectMode != KeyboardEffectMode.Static)
+                return "Paused on Battery (Static)";
+            if (_lightingEngine is { IsSuspendedForZeroBrightness: true } && ActiveKeyboardEffectMode != KeyboardEffectMode.Static)
+                return "Suspended (0% Off)";
+            return ActiveKeyboardEffectMode switch
+            {
+                KeyboardEffectMode.Static => $"Static · {SelectedColorName}",
+                KeyboardEffectMode.Breathing => $"Breathing · {SelectedKeyboardEffectSpeed}",
+                KeyboardEffectMode.SpectrumCycle => $"Spectrum Cycle · {SelectedKeyboardEffectSpeed}",
+                KeyboardEffectMode.ThermalReactive => $"Thermal Reactive · {SelectedKeyboardEffectSpeed}",
+                _ => $"{ActiveKeyboardEffectMode} · {SelectedKeyboardEffectSpeed}"
+            };
+        }
+    }
+    public bool PauseKeyboardEffectsOnBattery
+    {
+        get => _pauseKeyboardEffectsOnBattery;
+        set
+        {
+            if (!SetProperty(ref _pauseKeyboardEffectsOnBattery, value))
+                return;
+            NotifyBatteryPowerState(_lastIsOnBattery);
+            OnPropertyChanged(nameof(KeyboardQuickSummary));
+            OnPropertyChanged(nameof(KeyboardDedupSummary));
+        }
+    }
+    public string KeyboardDedupSummary => EcBusHealthSummary;
+    public string EcBusHealthSummary => _lightingEngine is null
+        ? "0 writes/min · 0 dropped (EC busy) · 0 skipped (delta/display-off)"
+        : _lightingEngine.EcBusHealthSummary;
+
+    public void SetDisplayOn(bool isDisplayOn)
+    {
+        _lightingEngine?.SetDisplayOn(isDisplayOn);
+        OnPropertyChanged(nameof(KeyboardQuickSummary));
+        OnPropertyChanged(nameof(EcBusHealthSummary));
+        OnPropertyChanged(nameof(KeyboardDedupSummary));
+    }
+
+    public void NotifyBatteryPowerState(bool isOnBattery)
+    {
+        _lastIsOnBattery = isOnBattery;
+        _lightingEngine?.SetPowerState(isOnBattery, _pauseKeyboardEffectsOnBattery);
+        if (_lightingEngine is { IsPausedForBattery: true } && ActiveKeyboardEffectMode != KeyboardEffectMode.Static)
+            KeyboardStatus = "Paused on Battery (Static) — resumes on AC power.";
+        else if (ActiveKeyboardEffectMode != KeyboardEffectMode.Static && CanWriteKeyboardControl)
+            KeyboardStatus = FormatActiveEffectStatus(ActiveKeyboardEffectMode, _selectedKeyboardEffectSpeed);
+        OnPropertyChanged(nameof(KeyboardQuickSummary));
+        OnPropertyChanged(nameof(KeyboardDedupSummary));
+    }
+
+    public void SetKeyboardUiMinimized(bool isMinimized) =>
+        _lightingEngine?.SetUiMinimized(isMinimized);
     public string KeyboardEffectDiagnosticLabel => ActiveKeyboardEffectMode switch
     {
         KeyboardEffectMode.Static => $"Static ({SelectedColorName})",
@@ -389,6 +457,86 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         }
     }
     public string KeyboardHexPreview => $"#{_keyboardRed:X2}{_keyboardGreen:X2}{_keyboardBlue:X2}";
+    public string CustomHexInput
+    {
+        get => _customHexInput;
+        set
+        {
+            if (!SetProperty(ref _customHexInput, value))
+                return;
+            if (TryParseHexColor(value, out var r, out var g, out var b))
+            {
+                CustomHexError = string.Empty;
+                KeyboardRed = r;
+                KeyboardGreen = g;
+                KeyboardBlue = b;
+            }
+            else
+            {
+                CustomHexError = "Enter valid hex (#RRGGBB).";
+            }
+        }
+    }
+    public string CustomHexError { get => _customHexError; private set => SetProperty(ref _customHexError, value); }
+    public ICommand ApplyCustomColorCommand { get; }
+
+    public static bool TryParseHexColor(string? input, out byte r, out byte g, out byte b)
+    {
+        r = g = b = 0;
+        if (string.IsNullOrWhiteSpace(input))
+            return false;
+
+        var hex = input.Trim();
+        if (hex.StartsWith('#'))
+            hex = hex[1..];
+        if (hex.Length != 6)
+            return false;
+
+        return byte.TryParse(hex[0..2], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out r) &&
+               byte.TryParse(hex[2..4], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out g) &&
+               byte.TryParse(hex[4..6], System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out b);
+    }
+
+    public async Task ApplyCustomHexColorAsync()
+    {
+        if (!TryParseHexColor(_customHexInput, out var r, out var g, out var b))
+        {
+            CustomHexError = "Enter valid hex (#RRGGBB).";
+            KeyboardStatus = "Invalid custom hex color — use #RRGGBB (e.g. #FF5500).";
+            return;
+        }
+
+        CustomHexError = string.Empty;
+        KeyboardRed = r;
+        KeyboardGreen = g;
+        KeyboardBlue = b;
+        SelectedColorName = $"Custom ({KeyboardHexPreview})";
+        UpdateSelectedSwatchHighlight(string.Empty);
+        OnPropertyChanged(nameof(KeyboardSelectedReadout));
+        OnPropertyChanged(nameof(KeyboardQuickSummary));
+
+        if (!CanWriteKeyboardControl)
+        {
+            KeyboardStatus = $"Custom color {KeyboardHexPreview} ready. Unlock Keyboard Control to apply.";
+            return;
+        }
+
+        if (ActiveKeyboardEffectMode == KeyboardEffectMode.Breathing && _lightingEngine is { IsRunning: true })
+        {
+            _lightingEngine.UpdateBaseColor(new RgbColor(r, g, b));
+            KeyboardStatus = $"Breathing base color updated live to Custom ({KeyboardHexPreview}).";
+            OnPropertyChanged(nameof(KeyboardEffectDiagnosticLabel));
+            OnPropertyChanged(nameof(KeyboardDiagnosticSummary));
+            return;
+        }
+
+        _lightingEngine?.StopEffect();
+        ActiveKeyboardEffectMode = KeyboardEffectMode.Static;
+        OnPropertyChanged(nameof(KeyboardEffectDiagnosticLabel));
+        OnPropertyChanged(nameof(KeyboardSelectedReadout));
+        OnPropertyChanged(nameof(KeyboardQuickSummary));
+        await ApplyKeyboardColorAsync();
+    }
     public bool KeyboardAllZones { get => _keyboardAllZones; set => SetProperty(ref _keyboardAllZones, value); }
     public bool KeyboardBootEffectEnabled { get => _keyboardBootEffectEnabled; set => SetProperty(ref _keyboardBootEffectEnabled, value); }
     public KeyboardSleepTimerOption SelectedKeyboardSleepTimer { get => _selectedKeyboardSleepTimer; set => SetProperty(ref _selectedKeyboardSleepTimer, value); }
@@ -733,8 +881,20 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         {
             var result = await _keyboardService.SetBrightnessAsync(level);
             if (result.Succeeded)
+            {
                 SelectedKeyboardBrightness = level;
-            KeyboardStatus = result.Message;
+                _lightingEngine?.SetBrightnessLevel(level);
+                if (level == KeyboardBrightnessLevel.Off && ActiveKeyboardEffectMode != KeyboardEffectMode.Static)
+                    KeyboardStatus = "Brightness Off (0%) — animation suspended (0 EC writes).";
+                else
+                    KeyboardStatus = result.Message;
+                OnPropertyChanged(nameof(KeyboardQuickSummary));
+                OnPropertyChanged(nameof(KeyboardDedupSummary));
+            }
+            else
+            {
+                KeyboardStatus = result.Message;
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException or System.IO.IOException or UnauthorizedAccessException)
         {
@@ -773,6 +933,7 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         ActiveKeyboardEffectMode = KeyboardEffectMode.Static;
         OnPropertyChanged(nameof(KeyboardEffectDiagnosticLabel));
         OnPropertyChanged(nameof(KeyboardSelectedReadout));
+        OnPropertyChanged(nameof(KeyboardQuickSummary));
         await ApplyKeyboardColorAsync();
     }
 
@@ -784,6 +945,7 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
             ActiveKeyboardEffectMode = KeyboardEffectMode.Static;
             OnPropertyChanged(nameof(KeyboardEffectDiagnosticLabel));
             OnPropertyChanged(nameof(KeyboardSelectedReadout));
+            OnPropertyChanged(nameof(KeyboardQuickSummary));
             if (CanWriteKeyboardControl)
                 await ApplyKeyboardColorAsync();
             else
@@ -814,13 +976,8 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
             ActiveKeyboardEffectMode = mode;
             OnPropertyChanged(nameof(KeyboardEffectDiagnosticLabel));
             OnPropertyChanged(nameof(KeyboardSelectedReadout));
-            KeyboardStatus = mode switch
-            {
-                KeyboardEffectMode.Breathing => $"Breathing active ({_selectedKeyboardEffectSpeed}) · {SelectedColorName} ({KeyboardHexPreview}).",
-                KeyboardEffectMode.SpectrumCycle => $"Spectrum Cycle active ({_selectedKeyboardEffectSpeed}) · smooth HSV loop.",
-                KeyboardEffectMode.ThermalReactive => "Thermal Reactive active · tracking live CPU/GPU temperature.",
-                _ => $"Effect {mode} active."
-            };
+            OnPropertyChanged(nameof(KeyboardQuickSummary));
+            KeyboardStatus = FormatActiveEffectStatus(mode, _selectedKeyboardEffectSpeed);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException)
         {
@@ -830,13 +987,31 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(KeyboardDiagnosticSummary));
     }
 
-    private void SetKeyboardEffectSpeed(KeyboardEffectSpeed speed)
+    public void SetKeyboardEffectSpeed(KeyboardEffectSpeed speed)
     {
         SelectedKeyboardEffectSpeed = speed;
-        _lightingEngine?.UpdateSpeed(speed);
+        if (CanWriteKeyboardControl && _lightingEngine is { IsRunning: true } && ActiveKeyboardEffectMode != KeyboardEffectMode.Static)
+        {
+            _lightingEngine.UpdateSpeed(speed);
+            KeyboardStatus = FormatActiveEffectStatus(ActiveKeyboardEffectMode, speed);
+        }
+        else if (ActiveKeyboardEffectMode != KeyboardEffectMode.Static && _lightingEngine is not null)
+        {
+            _lightingEngine.UpdateSpeed(speed);
+        }
+
         OnPropertyChanged(nameof(KeyboardEffectDiagnosticLabel));
+        OnPropertyChanged(nameof(KeyboardQuickSummary));
         OnPropertyChanged(nameof(KeyboardDiagnosticSummary));
     }
+
+    private string FormatActiveEffectStatus(KeyboardEffectMode mode, KeyboardEffectSpeed speed) => mode switch
+    {
+        KeyboardEffectMode.Breathing => $"Breathing active ({speed} · {SelectedColorName} {KeyboardHexPreview}).",
+        KeyboardEffectMode.SpectrumCycle => $"Spectrum Cycle active ({speed} · smooth HSV loop).",
+        KeyboardEffectMode.ThermalReactive => $"Thermal Reactive active ({speed} · tracking live CPU/GPU temperature).",
+        _ => $"Effect {mode} active ({speed})."
+    };
 
     public async Task ApplyKeyboardEffectAsync(KeyboardLightingEffect effect)
     {
@@ -916,6 +1091,7 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         SelectedKeyboardSleepTimer = KeyboardSleepTimerOptions[0];
         OnPropertyChanged(nameof(KeyboardSelectedReadout));
         OnPropertyChanged(nameof(KeyboardEffectDiagnosticLabel));
+        OnPropertyChanged(nameof(KeyboardQuickSummary));
 
         if (_keyboardService is null || !CanWriteKeyboardControl)
         {
@@ -1308,6 +1484,8 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(SupportedRefreshRatesSummary));
         OnPropertyChanged(nameof(CurrentRefreshRateLabel));
+        OnPropertyChanged(nameof(IsRefresh60HzActive));
+        OnPropertyChanged(nameof(IsRefresh165HzActive));
         OnPropertyChanged(nameof(AlternateRefreshRateLabel));
         OnPropertyChanged(nameof(CanToggleRefreshRate));
     }

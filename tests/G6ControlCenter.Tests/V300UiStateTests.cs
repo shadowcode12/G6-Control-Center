@@ -44,6 +44,7 @@ public sealed class V300UiStateTests
             var configService = new JsonOptimizerConfigService(tempPath);
             var fakeService = new FakeOptimizerService();
             using var vm = new OptimizerViewModel(fakeService, () => true, configService);
+            vm.RefreshSummary(includeProcessScan: true);
 
             // Reject protected Windows/driver processes
             Assert.False(vm.AddCustomBoostApp("explorer.exe"));
@@ -88,6 +89,7 @@ public sealed class V300UiStateTests
                 }
             };
             using var vm = new OptimizerViewModel(fakeService, () => true, configService);
+            vm.RefreshSummary(includeProcessScan: true);
 
             var chrome = vm.BoostableApps.Single(a => a.ProcessName == "chrome");
             var edge = vm.BoostableApps.Single(a => a.ProcessName == "msedge");
@@ -112,6 +114,7 @@ public sealed class V300UiStateTests
             var configService = new JsonOptimizerConfigService(tempPath);
             var fakeService = new FakeOptimizerService();
             using var vm = new OptimizerViewModel(fakeService, () => true, configService);
+            vm.RefreshSummary(includeProcessScan: true);
 
             Assert.False(vm.HasRamCleanResult);
             var result = await vm.CleanRamAsync();
@@ -134,7 +137,7 @@ public sealed class V300UiStateTests
         public string DiagnosticSummary => "Normal";
         public IReadOnlyDictionary<string, double> RunningApps { get; set; } = new Dictionary<string, double>();
 
-        public RamSummary GetRamSummary() => new(16384, 8192, 5325, 2867, 50, 32.5, 17.5, 18);
+        public RamSummary GetRamSummary(bool includeProcessCount = true) => new(16384, 8192, 8192, 4096, 50, 50, 25, includeProcessCount ? 18 : 0);
         public IReadOnlyDictionary<string, double> GetRunningAppMemoryMB() => RunningApps;
         public Task<RamCleanResult> CleanRamAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new RamCleanResult(true, 14, 32, 512, "Freed 512 MB across 14 processes (32 protected skipped)."));

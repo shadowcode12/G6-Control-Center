@@ -22,7 +22,11 @@ public sealed record AdaptiveTelemetrySnapshot(
     double Gpu3DLoadPercent,
     bool IsDgpuActive,
     string ForegroundProcessName,
-    DateTimeOffset TimestampUtc);
+    DateTimeOffset TimestampUtc,
+    double? MaxTempC = null,
+    bool IsFullscreenD3D = false,
+    double UserIdleSeconds = 0,
+    bool IsDisplayOff = false);
 
 public sealed record AdaptiveTierDecision(
     AdaptiveTier Tier,

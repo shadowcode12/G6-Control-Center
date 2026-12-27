@@ -14,12 +14,21 @@ public sealed class SystemMetricsService
     private ulong? _previousIdle;
     private ulong? _previousKernel;
     private ulong? _previousUser;
+    private readonly string? _systemDriveRoot = Path.GetPathRoot(Environment.SystemDirectory);
+    private (double UsedPercent, double UsedGiB, double TotalGiB, string Name) _cachedDrive;
+    private long _lastDriveSampleTickMs = long.MinValue;
 
     public SystemSnapshot ReadSnapshot()
     {
         var cpu = ReadCpuUsage();
         var memory = ReadMemory();
-        var drive = ReadSystemDrive();
+        var nowTick = Environment.TickCount64;
+        if (_lastDriveSampleTickMs == long.MinValue || nowTick - _lastDriveSampleTickMs >= 15_000)
+        {
+            _cachedDrive = ReadSystemDrive();
+            _lastDriveSampleTickMs = nowTick;
+        }
+        var drive = _cachedDrive;
 
         return new SystemSnapshot(
             CpuUsagePercent: cpu,
@@ -80,15 +89,14 @@ public sealed class SystemMetricsService
         return (Math.Clamp(percent, 0, 100), used / bytesPerGiB, total / bytesPerGiB);
     }
 
-    private static (double UsedPercent, double UsedGiB, double TotalGiB, string Name) ReadSystemDrive()
+    private (double UsedPercent, double UsedGiB, double TotalGiB, string Name) ReadSystemDrive()
     {
-        var root = Path.GetPathRoot(Environment.SystemDirectory);
-        if (string.IsNullOrWhiteSpace(root))
+        if (string.IsNullOrWhiteSpace(_systemDriveRoot))
             return (0, 0, 0, "System drive unavailable");
 
-        var drive = new DriveInfo(root);
+        var drive = new DriveInfo(_systemDriveRoot);
         if (!drive.IsReady || drive.TotalSize <= 0)
-            return (0, 0, 0, root);
+            return (0, 0, 0, _systemDriveRoot);
 
         const double bytesPerGiB = 1024d * 1024d * 1024d;
         var used = Math.Max(0, drive.TotalSize - drive.AvailableFreeSpace);

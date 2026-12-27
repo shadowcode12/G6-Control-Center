@@ -78,7 +78,9 @@ public sealed class OptimizerViewModel : ObservableObject, IDisposable
     private RamSummary _ramSummary = new(0, 0, 0, 0, 0, 0, 0, 0);
     private string _statusMessage = "Optimizer ready (unlock Optimizer to clean RAM or enable Gaming Boost).";
     private string _lastRamCleanMessage = "Not run in this session.";
+    private string _lastRamCleanSummary = "Not run in this session.";
     private bool _hasRamCleanResult;
+    private bool _isCleaningRam;
     private string _newBoostAppName = string.Empty;
 
     public OptimizerViewModel(
@@ -110,14 +112,15 @@ public sealed class OptimizerViewModel : ObservableObject, IDisposable
 
         BoostableApps = new ObservableCollection<BoostableAppItem>(items);
 
-        RefreshCommand = new RelayCommand(_ => RefreshSummary(), _ => true);
+        RefreshCommand = new RelayCommand(_ => RefreshSummary(includeProcessScan: true), _ => true);
         CleanRamCommand = new RelayCommand(_ => _ = CleanRamAsync(), _ => true);
         EnableGamingBoostCommand = new RelayCommand(_ => _ = EnableGamingBoostAsync(), _ => true);
         RestoreNormalModeCommand = new RelayCommand(_ => _ = RestoreNormalModeAsync(), _ => true);
         AddBoostAppCommand = new RelayCommand(_ => AddCustomBoostApp(), _ => true);
         RemoveBoostAppCommand = new RelayCommand(p => { if (p is BoostableAppItem item) RemoveCustomBoostApp(item); }, _ => true);
 
-        RefreshSummary();
+        // Initial fast memory summary without enumerating every OS process at startup
+        RefreshSummary(includeProcessScan: false);
     }
 
     public ObservableCollection<BoostableAppItem> BoostableApps { get; }
@@ -127,6 +130,8 @@ public sealed class OptimizerViewModel : ObservableObject, IDisposable
     public bool CanRestoreNormal => IsUnlocked && IsGamingBoostActive;
     public string StatusMessage { get => _statusMessage; private set => SetProperty(ref _statusMessage, value); }
     public string LastRamCleanMessage { get => _lastRamCleanMessage; private set => SetProperty(ref _lastRamCleanMessage, value); }
+    public string LastRamCleanSummary { get => _lastRamCleanSummary; private set => SetProperty(ref _lastRamCleanSummary, value); }
+    public bool IsCleaningRam { get => _isCleaningRam; private set => SetProperty(ref _isCleaningRam, value); }
     public bool HasRamCleanResult
     {
         get => _hasRamCleanResult;
@@ -195,10 +200,11 @@ public sealed class OptimizerViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanRestoreNormal));
     }
 
-    public void RefreshSummary()
+    public void RefreshSummary(bool includeProcessScan = true)
     {
-        RamSummary = _service.GetRamSummary();
-        RefreshRunningAppStatuses();
+        RamSummary = _service.GetRamSummary(includeProcessCount: includeProcessScan);
+        if (includeProcessScan)
+            RefreshRunningAppStatuses();
         OnPropertyChanged(nameof(DiagnosticSummary));
     }
 
@@ -222,10 +228,15 @@ public sealed class OptimizerViewModel : ObservableObject, IDisposable
             return null;
         }
 
+        IsCleaningRam = true;
+        LastRamCleanSummary = "Cleaning working sets of non-critical background apps…";
+        HasRamCleanResult = true;
         try
         {
             var result = await _service.CleanRamAsync();
+            var timestamp = DateTime.Now.ToString("HH:mm:ss");
             LastRamCleanMessage = result.Message;
+            LastRamCleanSummary = $"Cleaned {result.FreedMB:0} MB across {result.TrimmedProcessCount} processes · {timestamp}";
             HasRamCleanResult = result.Succeeded;
             StatusMessage = result.Message;
             RefreshSummary();
@@ -234,7 +245,12 @@ public sealed class OptimizerViewModel : ObservableObject, IDisposable
         catch (Exception ex) when (ex is InvalidOperationException)
         {
             StatusMessage = ex.Message;
+            LastRamCleanSummary = ex.Message;
             return null;
+        }
+        finally
+        {
+            IsCleaningRam = false;
         }
     }
 

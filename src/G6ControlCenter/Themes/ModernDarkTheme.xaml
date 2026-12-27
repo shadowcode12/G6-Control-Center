@@ -1,6 +1,7 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Obsidian-Dark Fluent Palette (v3.0.0) -->
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:po="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options">
+    <!-- Obsidian-Dark Fluent Palette (v3.2.0 — all static brushes frozen for zero per-tick render allocations) -->
     <Color x:Key="BackgroundColor">#0B0F14</Color>
     <Color x:Key="RailColor">#0D1219</Color>
     <Color x:Key="SurfaceColor">#121821</Color>
@@ -16,27 +17,27 @@
     <Color x:Key="TextColor">#F1F5F9</Color>
     <Color x:Key="MutedColor">#8B9BB0</Color>
 
-    <SolidColorBrush x:Key="BackgroundBrush" Color="{StaticResource BackgroundColor}" />
-    <SolidColorBrush x:Key="RailBrush" Color="{StaticResource RailColor}" />
-    <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}" />
-    <SolidColorBrush x:Key="SurfaceAltBrush" Color="{StaticResource SurfaceAltColor}" />
-    <SolidColorBrush x:Key="BorderSubtleBrush" Color="{StaticResource BorderSubtleColor}" />
-    <SolidColorBrush x:Key="BorderHoverBrush" Color="{StaticResource BorderHoverColor}" />
-    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
-    <SolidColorBrush x:Key="CyanAccentBrush" Color="{StaticResource CyanAccentColor}" />
-    <SolidColorBrush x:Key="StudyAccentBrush" Color="{StaticResource StudyAccentColor}" />
-    <SolidColorBrush x:Key="EntertainmentAccentBrush" Color="{StaticResource EntertainmentAccentColor}" />
-    <SolidColorBrush x:Key="EditingAccentBrush" Color="{StaticResource EditingAccentColor}" />
-    <SolidColorBrush x:Key="GamingAccentBrush" Color="{StaticResource GamingAccentColor}" />
-    <SolidColorBrush x:Key="TextBrush" Color="{StaticResource TextColor}" />
-    <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource MutedColor}" />
+    <SolidColorBrush x:Key="BackgroundBrush" Color="{StaticResource BackgroundColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="RailBrush" Color="{StaticResource RailColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="SurfaceAltBrush" Color="{StaticResource SurfaceAltColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="BorderSubtleBrush" Color="{StaticResource BorderSubtleColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="BorderHoverBrush" Color="{StaticResource BorderHoverColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="CyanAccentBrush" Color="{StaticResource CyanAccentColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="StudyAccentBrush" Color="{StaticResource StudyAccentColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="EntertainmentAccentBrush" Color="{StaticResource EntertainmentAccentColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="EditingAccentBrush" Color="{StaticResource EditingAccentColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="GamingAccentBrush" Color="{StaticResource GamingAccentColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="TextBrush" Color="{StaticResource TextColor}" po:Freeze="True" />
+    <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource MutedColor}" po:Freeze="True" />
 
-    <LinearGradientBrush x:Key="SmartAutoGradientBrush" StartPoint="0,0" EndPoint="1,1">
+    <LinearGradientBrush x:Key="SmartAutoGradientBrush" StartPoint="0,0" EndPoint="1,1" po:Freeze="True">
         <GradientStop Color="#10B981" Offset="0" />
         <GradientStop Color="#06B6D4" Offset="1" />
     </LinearGradientBrush>
 
-    <LinearGradientBrush x:Key="FanBarGradientBrush" StartPoint="0,0" EndPoint="1,0">
+    <LinearGradientBrush x:Key="FanBarGradientBrush" StartPoint="0,0" EndPoint="1,0" po:Freeze="True">
         <GradientStop Color="#06B6D4" Offset="0" />
         <GradientStop Color="#10B981" Offset="1" />
     </LinearGradientBrush>

@@ -329,6 +329,22 @@ public sealed class OsControlViewModel : ObservableObject, IDisposable
         }
     }
 
+    public void SyncSelectedPowerPlanToActive()
+    {
+        _powerPlans.Refresh();
+        AvailablePowerPlans = _powerPlans.Plans;
+        OnPropertyChanged(nameof(HasAvailablePowerPlans));
+        OnPropertyChanged(nameof(HasDisplayRefreshRates));
+        if (_powerPlans.ActivePlanId is Guid active &&
+            AvailablePowerPlans.Any(plan => plan.Id == active))
+        {
+            SelectedPowerPlanId = active;
+            return;
+        }
+
+        SelectedPowerPlanId = AvailablePowerPlans.FirstOrDefault()?.Id;
+    }
+
     internal void RefreshPowerPlans()
     {
         _powerPlans.Refresh();

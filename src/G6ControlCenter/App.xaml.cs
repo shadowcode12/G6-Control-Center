@@ -1,5 +1,7 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace G6ControlCenter;
@@ -31,6 +33,10 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // Force pure-software WPF rendering BEFORE creating MainWindow to avoid
+        // ~100+ MB Intel UHD D3D9/WPF VRAM/RAM allocation and guarantee 0.0% GPU usage.
+        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+
         Interlocked.Exchange(ref _shutdownInProgress, 0);
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;

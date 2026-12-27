@@ -43,6 +43,7 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
         "startup.log");
 
     private readonly object _gate = new();
+    private readonly SemaphoreSlim _ecBusLock = new(1, 1);
     private SafeFileHandle? _deviceHandle;
     private Clv0001ProviderStatus? _lastLoggedStatus;
     private bool _deviceHandleCanWrite;
@@ -59,45 +60,55 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
     }
 
     bool IClv0001SystemControlChannel.HasWriteAccess => ((IClv0001FanControlChannel)this).HasWriteAccess;
+    public SemaphoreSlim EcBusLock => _ecBusLock;
+    SemaphoreSlim? IClv0001SystemControlChannel.EcBusLock => _ecBusLock;
 
     public Clv0001TelemetryProviderSnapshot ReadSnapshot()
     {
-        lock (_gate)
+        _ecBusLock.Wait();
+        try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-
-            try
+            lock (_gate)
             {
-                var result = ReadCommandLocked(Clv0001TelemetryPacketParser.ReadOnlyCommandId);
-                if (!result.Succeeded)
-                    return SetState(result.Status, result.Message, null);
+                ObjectDisposedException.ThrowIf(_disposed, this);
 
-                if (result.Payload is null ||
-                    !Clv0001TelemetryPacketParser.TryParseTelemetryPayload(result.Payload, out var sensors))
+                try
                 {
+                    var result = ReadCommandLocked(Clv0001TelemetryPacketParser.ReadOnlyCommandId);
+                    if (!result.Succeeded)
+                        return SetState(result.Status, result.Message, null);
+
+                    if (result.Payload is null ||
+                        !Clv0001TelemetryPacketParser.TryParseTelemetryPayload(result.Payload, out var sensors))
+                    {
+                        return SetState(
+                            Clv0001ProviderStatus.Unavailable,
+                            "CLV0001 returned an invalid or incomplete telemetry packet.",
+                            null);
+                    }
+
+                    return SetState(
+                        Clv0001ProviderStatus.Available,
+                        "Available · CPU/GPU Fans & Temp",
+                        sensors);
+                }
+                catch (Exception ex) when (
+                    ex is DllNotFoundException or EntryPointNotFoundException or Win32Exception or
+                        IOException or InvalidOperationException or OverflowException)
+                {
+                    _deviceHandle?.Dispose();
+                    _deviceHandle = null;
+                    _deviceHandleCanWrite = false;
                     return SetState(
                         Clv0001ProviderStatus.Unavailable,
-                        "CLV0001 returned an invalid or incomplete telemetry packet.",
+                        $"CLV0001 telemetry failed: {ex.GetType().Name}: {ex.Message}",
                         null);
                 }
-
-                return SetState(
-                    Clv0001ProviderStatus.Available,
-                    "Available · CPU/GPU Fans & Temp",
-                    sensors);
             }
-            catch (Exception ex) when (
-                ex is DllNotFoundException or EntryPointNotFoundException or Win32Exception or
-                    IOException or InvalidOperationException or OverflowException)
-            {
-                _deviceHandle?.Dispose();
-                _deviceHandle = null;
-                _deviceHandleCanWrite = false;
-                return SetState(
-                    Clv0001ProviderStatus.Unavailable,
-                    $"CLV0001 telemetry failed: {ex.GetType().Name}: {ex.Message}",
-                    null);
-            }
+        }
+        finally
+        {
+            _ecBusLock.Release();
         }
     }
 
@@ -561,6 +572,8 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
             _disposed = true;
             CloseDeviceHandle();
         }
+
+        _ecBusLock.Dispose();
     }
 
     [StructLayout(LayoutKind.Sequential)]
