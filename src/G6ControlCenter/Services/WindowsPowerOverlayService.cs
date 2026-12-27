@@ -182,6 +182,11 @@ public sealed class Win32SystemActivityMonitor : ISystemActivityMonitor
     private const int QunsRunningD3dFullScreen = 3;
     private const uint MonitorDefaultToNearest = 2;
     private const int SystemExecutionStateInfoLevel = 16;
+    private const int DwmwaExtendedFrameBounds = 9;
+    private const int DwmwaCloaked = 14;
+    private const int GwlStyle = -16;
+    public const long WsCaption = 0x00C00000L;
+    public const int BoundsTolerancePx = 2;
     public const uint EsDisplayRequired = 0x00000002u;
 
     private static readonly string[] IgnoredShellClasses =
@@ -196,8 +201,28 @@ public sealed class Win32SystemActivityMonitor : ISystemActivityMonitor
     public static bool IsWindowCoveringMonitor(
         int winLeft, int winTop, int winRight, int winBottom,
         int monLeft, int monTop, int monRight, int monBottom,
-        string? className)
+        string? className) =>
+        IsBorderlessFullscreenCandidate(
+            winLeft, winTop, winRight, winBottom,
+            monLeft, monTop, monRight, monBottom,
+            className,
+            windowStyle: 0,
+            isCloaked: false);
+
+    public static bool IsBorderlessFullscreenCandidate(
+        int winLeft, int winTop, int winRight, int winBottom,
+        int monLeft, int monTop, int monRight, int monBottom,
+        string? className,
+        long windowStyle,
+        bool isCloaked)
     {
+        if (isCloaked)
+            return false;
+
+        // Reject normal captioned/framed windows (e.g. maximized browsers with auto-hidden taskbar).
+        if ((windowStyle & WsCaption) != 0)
+            return false;
+
         if (!string.IsNullOrEmpty(className) &&
             IgnoredShellClasses.Contains(className, StringComparer.OrdinalIgnoreCase))
             return false;
@@ -207,10 +232,10 @@ public sealed class Win32SystemActivityMonitor : ISystemActivityMonitor
         if (monWidth <= 0 || monHeight <= 0)
             return false;
 
-        return winLeft <= monLeft &&
-               winTop <= monTop &&
-               winRight >= monRight &&
-               winBottom >= monBottom;
+        return winLeft <= monLeft + BoundsTolerancePx &&
+               winTop <= monTop + BoundsTolerancePx &&
+               winRight >= monRight - BoundsTolerancePx &&
+               winBottom >= monBottom - BoundsTolerancePx;
     }
 
     public static bool HasDisplayRequiredFlag(uint executionState) =>
@@ -234,6 +259,17 @@ public sealed class Win32SystemActivityMonitor : ISystemActivityMonitor
             if (hwnd == nint.Zero || !IsWindowVisible(hwnd) || IsIconic(hwnd))
                 return false;
 
+            var cloaked = 0;
+            try
+            {
+                _ = DwmGetWindowAttribute(hwnd, DwmwaCloaked, out cloaked, sizeof(int));
+            }
+            catch (DllNotFoundException) { }
+            catch (EntryPointNotFoundException) { }
+
+            if (cloaked != 0)
+                return false;
+
             var classBuf = ArrayPool<char>.Shared.Rent(64);
             string className;
             try
@@ -246,7 +282,16 @@ public sealed class Win32SystemActivityMonitor : ISystemActivityMonitor
                 ArrayPool<char>.Shared.Return(classBuf);
             }
 
-            if (!GetWindowRect(hwnd, out var winRect))
+            RECT winRect;
+            var gotDwmBounds = false;
+            try
+            {
+                gotDwmBounds = DwmGetWindowAttribute(hwnd, DwmwaExtendedFrameBounds, out winRect, Marshal.SizeOf<RECT>()) == 0;
+            }
+            catch (DllNotFoundException) { winRect = default; }
+            catch (EntryPointNotFoundException) { winRect = default; }
+
+            if (!gotDwmBounds && !GetWindowRect(hwnd, out winRect))
                 return false;
 
             var hMonitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
@@ -257,10 +302,13 @@ public sealed class Win32SystemActivityMonitor : ISystemActivityMonitor
             if (!GetMonitorInfo(hMonitor, ref monInfo))
                 return false;
 
-            return IsWindowCoveringMonitor(
+            var style = GetWindowLongPtr(hwnd, GwlStyle).ToInt64();
+            return IsBorderlessFullscreenCandidate(
                 winRect.Left, winRect.Top, winRect.Right, winRect.Bottom,
                 monInfo.rcMonitor.Left, monInfo.rcMonitor.Top, monInfo.rcMonitor.Right, monInfo.rcMonitor.Bottom,
-                className);
+                className,
+                style,
+                isCloaked: false);
         }
         catch (DllNotFoundException) { return false; }
         catch (EntryPointNotFoundException) { return false; }
@@ -361,4 +409,13 @@ public sealed class Win32SystemActivityMonitor : ISystemActivityMonitor
         uint inputBufferLength,
         out uint outputBuffer,
         uint outputBufferLength);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(nint hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(nint hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern nint GetWindowLongPtr(nint hWnd, int nIndex);
 }

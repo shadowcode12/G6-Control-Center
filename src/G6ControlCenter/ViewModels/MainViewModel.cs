@@ -27,6 +27,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly ISmartAutoConfigService _smartAutoConfigService;
     private readonly SmartAutoConfig _smartAutoConfig;
     private readonly AdaptivePerformanceEngine _adaptiveEngine;
+    private readonly SmartAutoEngineState _smartAutoState = new();
+    private readonly SemaphoreSlim _hardwareWriteGate = new(1, 1);
+    private readonly SmartAutoApplyQueue _smartAutoApplyQueue;
+    private readonly IDgpuPowerStateMonitor _dgpuPowerMonitor = new CfgMgr32DgpuPowerStateMonitor();
+    private DgpuPowerState _lastDgpuPowerState = DgpuPowerState.Unknown;
+    private bool _isDgpuAsleep;
+    private double? _lastGpuLoadPercent;
+    private double? _lastGpuTempC;
     private readonly IForegroundAppMonitor _foregroundMonitor = new Win32ForegroundAppMonitor();
     private readonly IWindowsPowerOverlayService _powerOverlayService;
     private readonly ISystemActivityMonitor _activityMonitor = new Win32SystemActivityMonitor();
@@ -413,6 +421,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _smartAutoConfigService = new JsonSmartAutoConfigService(auditLog: _controlAuditLog);
         _smartAutoConfig = _smartAutoConfigService.Load();
         _adaptiveEngine = new AdaptivePerformanceEngine(_smartAutoConfig);
+        _smartAutoApplyQueue = new SmartAutoApplyQueue(
+            ApplySmartAutoRequestAsync,
+            () => !SmartAutoEnabled,
+            _hardwareWriteGate);
         var loadedPrefs = _preferencesService.Load();
         _minimizeToTrayOnClose = loadedPrefs.MinimizeToTrayOnClose;
         _pauseKeyboardEffectsOnBattery = loadedPrefs.PauseKeyboardEffectsOnBattery;
@@ -1070,7 +1082,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             Status = "Online · telemetry active";
 
             if (SmartAutoEnabled)
-                EvaluateSmartAuto(snapshot.CpuUsagePercent ?? 0);
+                EvaluateSmartAuto(snapshot.CpuUsagePercent);
             RefreshOptimizerIfDue(force: false);
 
             if (!_startupTrimDone)
@@ -1087,14 +1099,37 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private bool IsOnBatteryPower() =>
+        BatteryTelemetry.PowerSource?.Contains("Battery", StringComparison.OrdinalIgnoreCase) == true ||
+        BatteryTelemetry.PowerSource?.Contains("Offline", StringComparison.OrdinalIgnoreCase) == true;
+
     private async Task PollGpuAsync(CancellationToken cancellationToken)
     {
         while (!cancellationToken.IsCancellationRequested)
         {
             GpuSnapshot snapshot;
+            var isOnBattery = IsOnBatteryPower();
+            var dState = DgpuPowerState.Unknown;
 
             try
             {
+                if (isOnBattery)
+                {
+                    dState = _dgpuPowerMonitor.QueryPowerState();
+                    var matchedGameRunning = IsMatchedGamingProcessRunning();
+                    // On DC, never call NVML/nvidia-smi unless a matched Gaming process is running.
+                    if (!matchedGameRunning)
+                    {
+                        if (dState == DgpuPowerState.AsleepD3)
+                            await _dispatcher.InvokeAsync(ApplyDgpuAsleepSnapshot);
+                        else
+                            await _dispatcher.InvokeAsync(() => ApplyDgpuNvmlPausedOnBatterySnapshot(dState));
+
+                        await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
+                        continue;
+                    }
+                }
+
                 snapshot = await _nvidia.ReadAsync(cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1109,7 +1144,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (cancellationToken.IsCancellationRequested)
                 return;
 
-            await _dispatcher.InvokeAsync(() => ApplyGpuSnapshot(snapshot));
+            await _dispatcher.InvokeAsync(() => ApplyGpuSnapshot(snapshot, dState));
 
             try
             {
@@ -1238,13 +1273,35 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         MasterProfileKind profile,
         bool isManualOverride = false,
         bool includeRefreshRate = true,
-        string? overrideFanPresetName = null)
+        string? overrideFanPresetName = null,
+        bool callerHoldsWriteGate = false,
+        bool skipFanControl = false)
     {
         if (isManualOverride)
         {
             PauseSmartAutoForManualOverride();
             ActiveMasterProfile = profile;
         }
+
+        if (!callerHoldsWriteGate)
+            await _hardwareWriteGate.WaitAsync();
+        try
+        {
+            return await ApplyMasterProfileCoreAsync(profile, includeRefreshRate, overrideFanPresetName, skipFanControl);
+        }
+        finally
+        {
+            if (!callerHoldsWriteGate)
+                _hardwareWriteGate.Release();
+        }
+    }
+
+    private async Task<MasterProfileResult> ApplyMasterProfileCoreAsync(
+        MasterProfileKind profile,
+        bool includeRefreshRate,
+        string? overrideFanPresetName,
+        bool skipFanControl)
+    {
 
         var applied = new List<string>();
         var skipped = new List<string>();
@@ -1274,31 +1331,34 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
         }
 
-        // 2. Fan preset (if Fans unlocked) — scope _isApplyingSmartAuto strictly synchronously around Execute()
-        if (FanControl.IsUnlocked && FanControl.IsAvailable)
+        // 2. Fan preset (if Fans unlocked and caller didn't already apply the fan floor)
+        if (!skipFanControl)
         {
-            var preset = FanControl.Presets.FirstOrDefault(p =>
-                string.Equals(p.Name, fanPresetName, StringComparison.OrdinalIgnoreCase));
-            if (preset is not null)
+            if (FanControl.IsUnlocked && FanControl.IsAvailable)
             {
-                FanControl.SelectedPreset = preset;
-                var prevApplying = _isApplyingSmartAuto;
-                _isApplyingSmartAuto = true;
-                try
+                var preset = FanControl.Presets.FirstOrDefault(p =>
+                    string.Equals(p.Name, fanPresetName, StringComparison.OrdinalIgnoreCase));
+                if (preset is not null)
                 {
-                    FanControl.ApplyPresetCommand.Execute(null);
+                    FanControl.SelectedPreset = preset;
+                    var prevApplying = _isApplyingSmartAuto;
+                    _isApplyingSmartAuto = true;
+                    try
+                    {
+                        FanControl.ApplyPresetCommand.Execute(null);
+                    }
+                    finally
+                    {
+                        _isApplyingSmartAuto = prevApplying;
+                    }
+                    await FanControl.WaitForPendingOperationsAsync();
+                    applied.Add($"Fan '{preset.Name}'");
                 }
-                finally
-                {
-                    _isApplyingSmartAuto = prevApplying;
-                }
-                await FanControl.WaitForPendingOperationsAsync();
-                applied.Add($"Fan '{preset.Name}'");
             }
-        }
-        else
-        {
-            skipped.Add("Fans");
+            else
+            {
+                skipped.Add("Fans");
+            }
         }
 
         // 3. CPU power limits & Windows Turbo/EPP tuning (if CPU Power unlocked)
@@ -1419,6 +1479,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         await FanControl.WaitForPendingOperationsAsync();
     }
 
+    private static string GetFanPresetNameForFloor(SmartAutoFanFloor floor) => floor switch
+    {
+        SmartAutoFanFloor.FirmwareAuto => "Factory Default (Automatic)",
+        SmartAutoFanFloor.Silent => "Silent Study",
+        SmartAutoFanFloor.Balanced => "Balanced",
+        SmartAutoFanFloor.HighCooling => "Gaming",
+        SmartAutoFanFloor.Gaming => "Gaming",
+        _ => "Balanced"
+    };
+
     private static string GetFanPresetNameForTier(AdaptiveTier tier) => tier switch
     {
         AdaptiveTier.Study => "Silent Study",
@@ -1428,65 +1498,44 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _ => "Balanced"
     };
 
-    private void EvaluateSmartAuto(double cpuLoadPercent)
+    internal async Task ApplySmartAutoRequestAsync(SmartAutoApplyRequest request, CancellationToken cancellationToken)
     {
-        var isOnAc = BatteryTelemetry.PowerSource?.Contains("AC", StringComparison.OrdinalIgnoreCase) ?? true;
-        var proc = _foregroundMonitor.GetActiveProcessName();
-        var isFullscreenD3d = _activityMonitor.IsFullscreenD3DActive();
-        var isBorderlessFullscreen = !isFullscreenD3d && _activityMonitor.IsBorderlessFullscreenActive();
-        var isMediaOrDisplayAwake = _activityMonitor.IsDisplayAwakeRequested();
-        var idleSeconds = _activityMonitor.GetUserIdleSeconds();
-        var cpuTemp = _clv0001Snapshot?.CpuTempC;
-        var gpuTemp = _isNvidiaAvailable ? _clv0001Snapshot?.GpuEcTempC : null;
-        var nowUtc = DateTimeOffset.UtcNow;
-
-        var decision = _adaptiveEngine.Evaluate(new AdaptiveTelemetrySnapshot(
-            IsOnAcPower: isOnAc,
-            CpuLoadPercent: cpuLoadPercent,
-            Gpu3DLoadPercent: _gpuUsage,
-            IsDgpuActive: _isNvidiaAvailable,
-            ForegroundProcessName: proc,
-            TimestampUtc: nowUtc,
-            MaxTempC: GetMaxThermalTemperatureC(),
-            IsFullscreenD3D: isFullscreenD3d,
-            UserIdleSeconds: idleSeconds,
-            IsDisplayOff: _isDisplayOff,
-            IsBorderlessFullscreen: isBorderlessFullscreen,
-            IsMediaOrDisplayAwake: isMediaOrDisplayAwake));
-
-        SmartAutoActiveTier = decision.Tier;
-        _ = _powerOverlayService.ApplyOverlayForTier(decision.Tier, isOnBattery: !isOnAc);
-        if (decision.IsTransition)
-            OsControls.SyncSelectedPowerPlanToActive();
-
-        if (decision.ShouldSwitchRefreshRate && decision.TargetRefreshRateHz is uint hz)
+        var decision = request.Decision;
+        await _dispatcher.InvokeAsync(async () =>
         {
-            if (SystemControls.SupportedRefreshRates.Contains(hz))
-                _ = SystemControls.SwitchRefreshRateAsync(hz);
-        }
+            if (cancellationToken.IsCancellationRequested || !SmartAutoEnabled)
+                return;
 
-        if (decision.IsTransition)
-        {
-            var fromTier = decision.PreviousTier ?? decision.Tier;
-            var structuredLog = AdaptivePerformanceEngine.FormatTierTransitionLog(
-                nowUtc,
-                fromTier,
-                decision.Tier,
-                decision.Reason,
-                cpuTemp,
-                gpuTemp,
-                cpuLoadPercent,
-                _gpuUsage,
-                isOnAc);
-            _controlAuditLog.Write(new ControlAuditEntry(
-                nowUtc,
-                "Smart Auto",
-                ControlAction.Applied,
-                fromTier.ToString(),
-                decision.Tier.ToString(),
-                structuredLog));
+            // 1. Display overlay (non-blocking best effort)
+            _ = _powerOverlayService.ApplyOverlayForTier(decision.PowerTier, isOnBattery: !request.Snapshot.IsOnAcPower);
+            if (decision.IsTierTransition)
+                OsControls.SyncSelectedPowerPlanToActive();
 
-            var mappedProfile = decision.Tier switch
+            // 2. Internal panel AC/DC refresh switch (debounced 2.5s inside evaluator)
+            if (decision.ShouldSwitchRefreshRate && decision.TargetRefreshRateHz is uint hz)
+            {
+                if (!SmartAutoEnabled) return;
+                if (SystemControls.SupportedRefreshRates.Contains(hz))
+                    await SystemControls.SwitchRefreshRateAsync(hz);
+            }
+
+            // 3. Re-verify ManualPause + FansUnlocked immediately before applying fan floor
+            if (!SmartAutoEnabled) return;
+            var handledFanControl = false;
+            if ((decision.IsTierTransition || decision.IsFanFloorTransition) && FanControl.IsUnlocked && FanControl.IsAvailable)
+            {
+                handledFanControl = true;
+                if (decision.EffectiveFan == SmartAutoFanFloor.FirmwareAuto)
+                    await FanControl.RestoreAutomaticForEmergencyResetAsync();
+                else
+                    await ApplyFanPresetOnlyAsync(GetFanPresetNameForFloor(decision.EffectiveFan));
+            }
+
+            // 4. Re-verify ManualPause + remaining section locks immediately before applying tier profile
+            if (!SmartAutoEnabled || !decision.IsTierTransition)
+                return;
+
+            var mappedProfile = decision.PowerTier switch
             {
                 AdaptiveTier.Study => MasterProfileKind.Study,
                 AdaptiveTier.Entertainment => MasterProfileKind.Entertainment,
@@ -1494,36 +1543,115 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 AdaptiveTier.Gaming => MasterProfileKind.Gaming,
                 _ => MasterProfileKind.Entertainment
             };
-            // NEVER switch display refresh rate on load-only transitions; AC<->DC transitions are handled above.
-            // If thermal cooling guardrail is active, keep fans on High-Cooling without raising PL1/PL2.
-            var fanOverride = decision.BoostFanCoolingOnly ? "Gaming" : null;
-            _ = ApplyMasterProfileAsync(mappedProfile, isManualOverride: false, includeRefreshRate: false, overrideFanPresetName: fanOverride);
-        }
-        else if (decision.IsFanCoolingTransition)
+
+            // Skip fan writes in Step 4 whenever Step 3 already handled the fan floor (or sensors are stale -> FirmwareAuto).
+            var skipFans = handledFanControl || decision.EffectiveFan == SmartAutoFanFloor.FirmwareAuto;
+            var fanOverride = decision.EffectiveFan == SmartAutoFanFloor.FirmwareAuto
+                ? null
+                : GetFanPresetNameForFloor(decision.EffectiveFan);
+            await ApplyMasterProfileAsync(
+                mappedProfile,
+                isManualOverride: false,
+                includeRefreshRate: false,
+                overrideFanPresetName: fanOverride,
+                callerHoldsWriteGate: true,
+                skipFanControl: skipFans);
+        }).Task.Unwrap();
+    }
+
+    internal bool IsMatchedGamingProcessRunning()
+    {
+        var fgProc = AdaptivePerformanceEngine.NormalizeProcessName(_foregroundMonitor.GetActiveProcessName());
+        if (!string.IsNullOrEmpty(fgProc) && SmartAutoV2Evaluator.IsGameProcess(fgProc, _smartAutoConfig))
+            return true;
+
+        return _smartAutoState.TrackedWorkloadTier == AdaptiveTier.Gaming &&
+               _smartAutoState.TrackedWorkloadPid is int pid &&
+               _foregroundMonitor.IsProcessAlive(pid);
+    }
+
+    public static bool ShouldPollNvmlOnBattery(bool isOnBattery, bool isMatchedGameRunning) =>
+        !isOnBattery || isMatchedGameRunning;
+
+    private void EvaluateSmartAuto(double? cpuLoadPercent)
+    {
+        var isOnAc = !IsOnBatteryPower();
+        var proc = _foregroundMonitor.GetActiveProcessName();
+        var fgPid = _foregroundMonitor.GetActiveProcessId();
+        var trackedPid = _smartAutoState.TrackedWorkloadPid ?? 0;
+        var trackedAlive = trackedPid > 0 && (trackedPid == fgPid || _foregroundMonitor.IsProcessAlive(trackedPid));
+        var trackedBusy = trackedAlive && trackedPid != fgPid && _foregroundMonitor.IsProcessAliveAndBusy(trackedPid);
+        var isFullscreenD3d = _activityMonitor.IsFullscreenD3DActive();
+        var isBorderlessFullscreen = !isFullscreenD3d && _activityMonitor.IsBorderlessFullscreenActive();
+        var isMediaOrDisplayAwake = _activityMonitor.IsDisplayAwakeRequested();
+        var idleSeconds = _activityMonitor.GetUserIdleSeconds();
+        var isInternalPanel = InternalDisplayDetector.IsPrimaryInternalPanel();
+        var cpuTemp = _clv0001Snapshot?.CpuTempC;
+        // If dGPU is awake but NVML is not polled, use existing CLV0001 GPU temp reading if present; else stale.
+        double? gpuTemp = _isDgpuAsleep
+            ? null
+            : (_lastGpuTempC ?? _clv0001Snapshot?.GpuEcTempC);
+        var isGpuTempValid = !_isDgpuAsleep && gpuTemp is double gt && double.IsFinite(gt) && gt > 0;
+        var isDgpuAwake = !_isDgpuAsleep && (_isNvidiaAvailable || _lastDgpuPowerState == DgpuPowerState.AwakeD0);
+        var nowUtc = DateTimeOffset.UtcNow;
+
+        var snapshot = new SmartAutoSensorSnapshot(
+            IsOnAcPower: isOnAc,
+            IsManuallyPaused: !SmartAutoEnabled,
+            FansUnlocked: FanControl.IsUnlocked,
+            CpuPowerUnlocked: CpuPowerUnlocked,
+            GpuTuningUnlocked: GpuTuningUnlocked,
+            OptimizerUnlocked: OptimizerUnlocked,
+            CpuLoadPercent: cpuLoadPercent,
+            CpuTempC: cpuTemp,
+            IsCpuTempValid: cpuTemp is double ct && double.IsFinite(ct) && ct > 0,
+            GpuTempC: gpuTemp,
+            IsGpuTempValid: isGpuTempValid,
+            Gpu3DLoadPercent: _lastGpuLoadPercent,
+            IsGpuLoadValid: _isNvidiaAvailable && !_isDgpuAsleep && _lastGpuLoadPercent.HasValue,
+            IsDgpuActive: isDgpuAwake,
+            IsDgpuAsleep: _isDgpuAsleep,
+            ForegroundProcessName: proc,
+            ForegroundProcessId: fgPid,
+            IsFullscreenD3D: isFullscreenD3d,
+            IsBorderlessFullscreen: isBorderlessFullscreen,
+            IsMediaOrDisplayAwake: isMediaOrDisplayAwake,
+            IsDisplayOff: _isDisplayOff,
+            UserIdleSeconds: idleSeconds,
+            IsTrackedProcessAliveAndBusy: trackedBusy,
+            IsInternalPanelTarget: isInternalPanel,
+            IsTrackedProcessAlive: trackedAlive);
+
+        var decision = SmartAutoV2Evaluator.Evaluate(snapshot, _smartAutoState, nowUtc, _smartAutoConfig);
+
+        SmartAutoActiveTier = decision.PowerTier;
+        if (decision.IsTierTransition || decision.IsFanFloorTransition)
         {
-            var targetFanPreset = decision.BoostFanCoolingOnly ? "Gaming" : GetFanPresetNameForTier(decision.Tier);
+            var fromTier = decision.PreviousTier ?? decision.PowerTier;
             var structuredLog = AdaptivePerformanceEngine.FormatTierTransitionLog(
                 nowUtc,
-                decision.Tier,
-                decision.Tier,
-                $"{decision.Reason} (fan-only -> {targetFanPreset})",
+                fromTier,
+                decision.PowerTier,
+                $"{decision.Reason} | FanFloor: {decision.PreviousFan} -> {decision.EffectiveFan}",
                 cpuTemp,
                 gpuTemp,
-                cpuLoadPercent,
-                _gpuUsage,
+                cpuLoadPercent ?? double.NaN,
+                _lastGpuLoadPercent ?? double.NaN,
                 isOnAc);
             _controlAuditLog.Write(new ControlAuditEntry(
                 nowUtc,
-                "Smart Auto Fan Cooling",
+                decision.IsTierTransition ? "Smart Auto" : "Smart Auto Fan Floor",
                 ControlAction.Applied,
-                decision.BoostFanCoolingOnly ? GetFanPresetNameForTier(decision.Tier) : "Gaming",
-                targetFanPreset,
+                $"{fromTier}/{decision.PreviousFan}",
+                $"{decision.PowerTier}/{decision.EffectiveFan}",
                 structuredLog));
-            _ = ApplyFanPresetOnlyAsync(targetFanPreset);
         }
 
+        if (decision.IsTierTransition || decision.IsFanFloorTransition || decision.ShouldSwitchRefreshRate)
+            _smartAutoApplyQueue.Enqueue(new SmartAutoApplyRequest(decision, snapshot, nowUtc));
+
         SmartAutoTriggerText = decision.Reason;
-        SmartAutoStatus = $"Active: {decision.Tier} · Trigger: {decision.Reason}";
+        SmartAutoStatus = $"Active: {decision.PowerTier} · Fan: {decision.EffectiveFan} · {decision.Reason}";
     }
 
     private void AddCustomGameProcess()
@@ -1611,8 +1739,78 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(Clv0001LiveSummary));
     }
 
-    private void ApplyGpuSnapshot(GpuSnapshot snapshot)
+    private void ApplyDgpuNvmlPausedOnBatterySnapshot(DgpuPowerState dState)
     {
+        _lastDgpuPowerState = dState;
+        _isDgpuAsleep = false;
+        _lastGpuLoadPercent = null;
+        _lastGpuTempC = null;
+
+        var prevAvailable = _isNvidiaAvailable;
+        _isNvidiaAvailable = false;
+        if (prevAvailable != _isNvidiaAvailable)
+        {
+            OnPropertyChanged(nameof(IsNvidiaAvailable));
+            OnPropertyChanged(nameof(IsDgpuGated));
+        }
+
+        GpuStatus = "Battery Saver · NVML paused on DC (no matched Gaming process)";
+        GpuName = "NVIDIA RTX 4060 (NVML paused on DC)";
+        GpuUsageValue = "Paused";
+        GpuTemperatureValue = _clv0001Snapshot?.GpuEcTempC is double ec && ec > 0 ? $"{ec:0}°C" : "N/A";
+        GpuMemoryValue = "Paused";
+        GpuPowerValue = "Paused";
+        GpuCoreClockValue = "Paused";
+        GpuMemoryClockValue = "Paused";
+        GpuUsage = 0;
+        GpuMemoryUsage = 0;
+        GpuTemperaturePercent = 0;
+        GpuUsageDetail = "NVML skipped on DC until a matched Gaming process runs";
+        GpuTemperatureDetail = _clv0001Snapshot?.GpuEcTempC is double t && t > 0
+            ? "CLV0001 EC GPU temperature fallback"
+            : "Stale / awaiting CLV0001 or Gaming process";
+        GpuTuning.NotifyAvailabilityOrLockChanged();
+        UpdateGpuEcTemperature();
+        UpdateCapabilities();
+    }
+
+    private void ApplyDgpuAsleepSnapshot()
+    {
+        _lastDgpuPowerState = DgpuPowerState.AsleepD3;
+        _isDgpuAsleep = true;
+        _lastGpuLoadPercent = null;
+        _lastGpuTempC = null;
+
+        var prevAvailable = _isNvidiaAvailable;
+        _isNvidiaAvailable = false;
+        if (prevAvailable != _isNvidiaAvailable)
+        {
+            OnPropertyChanged(nameof(IsNvidiaAvailable));
+            OnPropertyChanged(nameof(IsDgpuGated));
+        }
+
+        GpuStatus = "Asleep · D3 (battery polling paused to keep RTX 4060 asleep)";
+        GpuName = "NVIDIA RTX 4060 (Asleep · D3)";
+        GpuUsageValue = "Asleep";
+        GpuTemperatureValue = "Asleep";
+        GpuMemoryValue = "Asleep";
+        GpuPowerValue = "Asleep";
+        GpuCoreClockValue = "Asleep";
+        GpuMemoryClockValue = "Asleep";
+        GpuUsage = 0;
+        GpuMemoryUsage = 0;
+        GpuTemperaturePercent = 0;
+        GpuUsageDetail = "dGPU in PCI D3 sleep state (cfgmgr32)";
+        GpuTemperatureDetail = "NVML/nvidia-smi polling paused on battery";
+        GpuTuning.NotifyAvailabilityOrLockChanged();
+        UpdateGpuEcTemperature();
+        UpdateCapabilities();
+    }
+
+    private void ApplyGpuSnapshot(GpuSnapshot snapshot, DgpuPowerState dState = DgpuPowerState.Unknown)
+    {
+        _lastDgpuPowerState = dState;
+        _isDgpuAsleep = false;
         GpuStatus = snapshot.StatusMessage;
         var prevAvailable = _isNvidiaAvailable;
         _isNvidiaAvailable = snapshot.IsAvailable;
@@ -1627,6 +1825,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         if (!snapshot.IsAvailable)
         {
+            _lastGpuLoadPercent = null;
+            _lastGpuTempC = null;
             GpuName = snapshot.Name;
             GpuUsageValue = "N/A";
             GpuTemperatureValue = "N/A";
@@ -1648,6 +1848,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        _lastGpuLoadPercent = snapshot.UtilizationPercent;
+        _lastGpuTempC = snapshot.TemperatureC;
         GpuName = snapshot.Name;
         GpuUsage = snapshot.UtilizationPercent ?? 0;
         GpuUsageValue = TelemetryFormatter.FormatMetric(snapshot.UtilizationPercent, "0", "%");
@@ -1815,7 +2017,48 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public async Task<bool> AutoRevertFanControlOnShutdownAsync()
     {
         _startupProfile.Suspended = true;
-        var reverted = await RevertOverridesAsync();
+        _smartAutoEnabled = false;
+
+        var budget = TimeSpan.FromMilliseconds(Clv0001CpuPowerTuningService.DefaultShutdownWaitTimeoutMs);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        // 1. Stop Smart Auto queue and wait for consumer within the shared 1500 ms bound.
+        // Keep UI synchronization context so RevertOverridesAsync and DiagnosticActionStatus resume safely on UI thread.
+        var queueStopped = await _smartAutoApplyQueue.StopAndWaitAsync(budget);
+        if (!queueStopped)
+        {
+            DiagnosticActionStatus = "Timed out waiting for Smart Auto apply queue during shutdown.";
+            _startupProfile.Suspended = false;
+            return false;
+        }
+
+        // 2. Acquire the shared write gate using the remaining 1500 ms budget, then revert.
+        var remaining = budget - sw.Elapsed;
+        if (remaining <= TimeSpan.Zero)
+        {
+            DiagnosticActionStatus = "Shutdown revert budget exhausted before acquiring hardware write gate.";
+            _startupProfile.Suspended = false;
+            return false;
+        }
+
+        var acquired = await _hardwareWriteGate.WaitAsync(remaining);
+        if (!acquired)
+        {
+            DiagnosticActionStatus = "Timed out acquiring hardware write gate during shutdown.";
+            _startupProfile.Suspended = false;
+            return false;
+        }
+
+        bool reverted;
+        try
+        {
+            reverted = await RevertOverridesAsync();
+        }
+        finally
+        {
+            _hardwareWriteGate.Release();
+        }
+
         if (!reverted)
             _startupProfile.Suspended = false;
         return reverted;
@@ -1949,6 +2192,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _clv0001PollingCts?.Dispose();
         _clv0001PollingCts = null;
         _clv0001Telemetry.Dispose();
+        _smartAutoApplyQueue.Dispose();
+        _hardwareWriteGate.Dispose();
         _foregroundMonitor.Dispose();
         _cpuClock.Dispose();
     }
