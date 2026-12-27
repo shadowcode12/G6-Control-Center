@@ -11,7 +11,8 @@ public enum Workspace
     GPU,
     Keyboard,
     Optimizer,
-    Diagnostics
+    Diagnostics,
+    HelpCenter
 }
 
 public sealed class WorkspaceNavigationState : ObservableObject

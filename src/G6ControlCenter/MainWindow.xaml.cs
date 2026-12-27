@@ -275,6 +275,16 @@ public partial class MainWindow : Window
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(MainViewModel.ActiveWorkspace) &&
+            _viewModel.ActiveWorkspace == Workspace.HelpCenter &&
+            HelpCenterHost.Content is null)
+        {
+            HelpCenterHost.Content = new Views.HelpCenterView
+            {
+                DataContext = _viewModel.HelpCenter
+            };
+        }
+
         if (e.PropertyName is
             nameof(MainViewModel.CpuTemperatureValue) or
             nameof(MainViewModel.GpuEcTemperatureValue) or

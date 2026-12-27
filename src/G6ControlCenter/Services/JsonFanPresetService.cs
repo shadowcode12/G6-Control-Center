@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using G6ControlCenter.Models;
+using G6ControlCenter.Security;
 
 namespace G6ControlCenter.Services;
 
@@ -36,18 +37,16 @@ public sealed class JsonFanPresetService : IFanPresetService
     public const string BalancedId = "builtin-balanced";
     public const string GamingId = "builtin-gaming";
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true
-    };
+    private static readonly JsonSerializerOptions JsonOptions = ConfigValidator.CreateSafeJsonOptions();
 
     private readonly string _path;
+    private readonly IControlAuditLog? _auditLog;
     private readonly object _gate = new();
     private List<FanPreset> _presets = [];
 
-    public JsonFanPresetService(string? path = null)
+    public JsonFanPresetService(string? path = null, IControlAuditLog? auditLog = null)
     {
+        _auditLog = auditLog;
         _path = path ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "G6ControlCenter",
@@ -82,51 +81,92 @@ public sealed class JsonFanPresetService : IFanPresetService
         bool shouldPersist = false;
         try
         {
-            var json = await File.ReadAllTextAsync(_path);
-            var loaded = JsonSerializer.Deserialize<List<FanPreset>>(json, JsonOptions);
-            if (loaded is null || loaded.Count == 0)
+            var (readOk, json, readError) = await ConfigValidator.TryReadSafeJsonTextAsync(_path);
+            if (!readOk)
             {
                 LastLoadRecoveredFromCorruption = true;
+                ConfigValidator.LogConfigWarning(_auditLog, "presets.json", readError ?? "Presets file rejected.");
                 resolved = BuildBuiltInPresets(factoryTable);
                 shouldPersist = true;
             }
             else
             {
-                var valid = new List<FanPreset>();
-                var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var item in loaded)
+                var loaded = JsonSerializer.Deserialize<List<FanPreset>>(json, JsonOptions);
+                if (loaded is null || loaded.Count == 0)
                 {
-                    if (item is null ||
-                        string.IsNullOrWhiteSpace(item.Id) ||
-                        string.IsNullOrWhiteSpace(item.Name) ||
-                        !seenIds.Add(item.Id) ||
-                        !ValidatePreset(item, factoryTable, out _))
+                    LastLoadRecoveredFromCorruption = true;
+                    ConfigValidator.LogConfigWarning(_auditLog, "presets.json", "Presets JSON was empty or null; restored built-ins.");
+                    resolved = BuildBuiltInPresets(factoryTable);
+                    shouldPersist = true;
+                }
+                else
+                {
+                    var valid = new List<FanPreset>();
+                    var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var item in loaded)
                     {
-                        shouldPersist = true;
-                        continue;
+                        if (item is null ||
+                            string.IsNullOrWhiteSpace(item.Id) ||
+                            string.IsNullOrWhiteSpace(item.Name) ||
+                            !seenIds.Add(item.Id) ||
+                            !item.TryGetFanMode(out _))
+                        {
+                            ConfigValidator.LogConfigWarning(_auditLog, "presets.json", "Dropped invalid fan preset entry during load.");
+                            shouldPersist = true;
+                            continue;
+                        }
+
+                        var candidate = item.Clone();
+                        var clampedInc = Math.Clamp(candidate.IncrementPercent, 0, Clv0001FanControlPacketBuilder.MaximumIncrementPercent);
+                        if (clampedInc != candidate.IncrementPercent)
+                        {
+                            ConfigValidator.LogConfigWarning(_auditLog, "presets.json", $"Clamped preset '{candidate.Name}' increment {candidate.IncrementPercent}% -> {clampedInc}%.");
+                            candidate.IncrementPercent = clampedInc;
+                            shouldPersist = true;
+                        }
+
+                        var cpuAnchor = factoryTable?.CpuFan;
+                        var gpuAnchor = factoryTable?.GpuFan;
+                        var safeCpu = ConfigValidator.ClampFanCurve(candidate.CpuCurve, cpuAnchor, out var cpuClamped);
+                        var safeGpu = ConfigValidator.ClampFanCurve(candidate.GpuCurve, gpuAnchor, out var gpuClamped);
+                        if (cpuClamped || gpuClamped)
+                        {
+                            ConfigValidator.LogConfigWarning(_auditLog, "presets.json", $"Clamped out-of-bounds curve values in preset '{candidate.Name}' to safe bounds.");
+                            candidate.CpuCurve = safeCpu;
+                            candidate.GpuCurve = safeGpu;
+                            shouldPersist = true;
+                        }
+
+                        if (!ValidatePreset(candidate, factoryTable, out _))
+                        {
+                            ConfigValidator.LogConfigWarning(_auditLog, "presets.json", $"Dropped unrecoverable preset '{candidate.Name}'.");
+                            shouldPersist = true;
+                            continue;
+                        }
+
+                        valid.Add(candidate);
                     }
 
-                    valid.Add(item.Clone());
-                }
-
-                var builtIns = BuildBuiltInPresets(factoryTable);
-                foreach (var builtIn in builtIns)
-                {
-                    if (!valid.Any(p =>
-                            string.Equals(p.Id, builtIn.Id, StringComparison.OrdinalIgnoreCase) ||
-                            (p.IsBuiltIn && string.Equals(p.Name, builtIn.Name, StringComparison.OrdinalIgnoreCase))))
+                    var builtIns = BuildBuiltInPresets(factoryTable);
+                    foreach (var builtIn in builtIns)
                     {
-                        valid.Insert(0, builtIn);
-                        shouldPersist = true;
+                        if (!valid.Any(p =>
+                                string.Equals(p.Id, builtIn.Id, StringComparison.OrdinalIgnoreCase) ||
+                                (p.IsBuiltIn && string.Equals(p.Name, builtIn.Name, StringComparison.OrdinalIgnoreCase))))
+                        {
+                            valid.Insert(0, builtIn);
+                            shouldPersist = true;
+                        }
                     }
-                }
 
-                resolved = OrderPresets(valid);
+                    resolved = OrderPresets(valid);
+                }
             }
         }
         catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException or UnauthorizedAccessException)
         {
             LastLoadRecoveredFromCorruption = true;
+            ConfigValidator.LogConfigWarning(_auditLog, "presets.json", $"Malformed presets JSON ({ex.GetType().Name}); restored built-ins.");
             resolved = BuildBuiltInPresets(factoryTable);
             shouldPersist = true;
         }

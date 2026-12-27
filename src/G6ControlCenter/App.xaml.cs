@@ -3,11 +3,16 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
+using G6ControlCenter.Security;
 
 namespace G6ControlCenter;
 
 public partial class App : Application
 {
+    static App()
+    {
+        NativeSecurityBootstrap.EnforceSafeDllSearchOrder();
+    }
     private static readonly string LogDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "G6ControlCenter", "Logs");
@@ -33,6 +38,8 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        NativeSecurityBootstrap.EnforceSafeDllSearchOrder();
+
         // Force pure-software WPF rendering BEFORE creating MainWindow to avoid
         // ~100+ MB Intel UHD D3D9/WPF VRAM/RAM allocation and guarantee 0.0% GPU usage.
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;

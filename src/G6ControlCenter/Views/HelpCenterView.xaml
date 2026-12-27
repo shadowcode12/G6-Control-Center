@@ -1,0 +1,238 @@
+<UserControl x:Class="G6ControlCenter.Views.HelpCenterView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="{StaticResource TextBrush}">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="HelpBoolToVisibility" />
+        <Style x:Key="HelpActionButton" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource SurfaceAltBrush}" />
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+            <Setter Property="BorderBrush" Value="#2A3948" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="13,7" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="BorderBrush" Value="{StaticResource CyanAccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.5" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="EmergencyResetButton" TargetType="Button" BasedOn="{StaticResource HelpActionButton}">
+            <Setter Property="Background" Value="#2A1219" />
+            <Setter Property="BorderBrush" Value="#7F1D3A" />
+            <Setter Property="Foreground" Value="#FFE4E9" />
+            <Setter Property="Padding" Value="16,9" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#3B1622" />
+                    <Setter Property="BorderBrush" Value="{StaticResource GamingAccentBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <!-- Section 1: Live Security & Hardware Safety Status -->
+        <Border Style="{StaticResource GlassCard}" Padding="20" Margin="0,0,0,16">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,12">
+                    <TextBlock Text="SECURITY &amp; HARDWARE SAFETY STATUS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                    <Border DockPanel.Dock="Right" Background="#0F2620" BorderBrush="#1C5E48" BorderThickness="1" CornerRadius="10" Padding="9,3">
+                        <TextBlock Text="VERIFIED RUNTIME" FontSize="9" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                    </Border>
+                </DockPanel>
+                <ItemsControl ItemsSource="{Binding SecurityBadges}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="2" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{StaticResource SurfaceAltBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="13,11" Margin="0,0,10,10">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Label}" FontSize="9" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                        <Ellipse Width="7" Height="7" Fill="{StaticResource AccentBrush}" Margin="0,0,7,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding Value}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Detail}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- Section 2: Emergency Factory Reset -->
+        <Border Background="#171116" BorderBrush="#4C1D2D" BorderThickness="1" CornerRadius="12" Padding="20" Margin="0,0,0,16">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Margin="0,0,18,0">
+                    <TextBlock Text="EMERGENCY FACTORY RESET" FontSize="10" FontWeight="Bold" Foreground="{StaticResource GamingAccentBrush}" />
+                    <TextBlock Text="Restore all controllable hardware to safe defaults in one click" FontSize="13.5" FontWeight="SemiBold" Margin="0,4,0,0" />
+                    <TextBlock Text="Resets Fans (EC Default), CPU (EC Default + Balanced / Turbo Aggressive / EPP 50 / Max 100%), GPU (Unlocked Clocks), Battery (Full 100%), Keyboard (Static Pure White 50%), and Optimizer (Normal Mode), then re-locks all 6 sections back to SAFE MODE."
+                               FontSize="10.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,5,0,0" />
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Content="Reset All Hardware to Safe Defaults"
+                        Style="{StaticResource EmergencyResetButton}"
+                        Command="{Binding EmergencyResetCommand}"
+                        VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+
+        <!-- Section 3: Searchable FAQ & Troubleshooting Accordion -->
+        <Border Style="{StaticResource GlassCard}" Padding="20" Margin="0,0,0,16">
+            <StackPanel>
+                <Grid Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="290" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock Text="FAQ &amp; TROUBLESHOOTING" FontSize="10" FontWeight="Bold" Foreground="{StaticResource CyanAccentBrush}" />
+                        <TextBlock Text="Built-in offline answers for common setup, driver, and safety questions." FontSize="10.5" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" />
+                    </StackPanel>
+                    <Grid Grid.Column="1" VerticalAlignment="Center">
+                        <TextBox x:Name="FaqSearchBox"
+                                 Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                 Background="#0C1218"
+                                 Foreground="{StaticResource TextBrush}"
+                                 BorderBrush="#2A3948"
+                                 BorderThickness="1"
+                                 Padding="10,7,32,7"
+                                 FontSize="11"
+                                 VerticalContentAlignment="Center"
+                                 AutomationProperties.Name="Search FAQ" />
+                        <TextBlock Text="Filter questions (e.g. admin, rgb, gpu)…"
+                                   FontSize="10.5"
+                                   Foreground="#64748B"
+                                   Margin="11,0,34,0"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=FaqSearchBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <Button Content="×"
+                                Command="{Binding ClearSearchCommand}"
+                                Visibility="{Binding HasSearchQuery, Converter={StaticResource HelpBoolToVisibility}}"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                Margin="0,0,6,0"
+                                Background="Transparent"
+                                Foreground="{StaticResource MutedBrush}"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                FontSize="14"
+                                Padding="4,0" />
+                    </Grid>
+                </Grid>
+
+                <ItemsControl ItemsSource="{Binding FilteredFaqItems}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{StaticResource SurfaceAltBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Margin="0,0,0,8">
+                                <Expander IsExpanded="{Binding IsExpanded}" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextBrush}" Padding="6,4">
+                                    <Expander.Header>
+                                        <TextBlock Text="{Binding Question}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" Padding="4,4" />
+                                    </Expander.Header>
+                                    <TextBlock Text="{Binding Answer}" FontSize="11" Foreground="#CBD5E1" TextWrapping="Wrap" LineHeight="18" Margin="18,2,14,10" />
+                                </Expander>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Text="No FAQ entries match your filter. Try searching for lock, admin, dGPU, CLV0001, RGB, or Smart Auto."
+                           FontSize="10.5"
+                           Foreground="{StaticResource MutedBrush}"
+                           Visibility="{Binding ShowNoFaqResults, Converter={StaticResource HelpBoolToVisibility}}"
+                           Margin="2,6,0,0" />
+            </StackPanel>
+        </Border>
+
+        <!-- Section 4: Feature Quick-Reference Glossary -->
+        <Border Style="{StaticResource GlassCard}" Padding="20" Margin="0,0,0,16">
+            <StackPanel>
+                <TextBlock Text="FEATURE QUICK-REFERENCE GLOSSARY" FontSize="10" FontWeight="Bold" Foreground="{StaticResource EntertainmentAccentBrush}" Margin="0,0,0,12" />
+                <ItemsControl ItemsSource="{Binding GlossaryItems}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="2" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{StaticResource SurfaceAltBrush}" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="13,10" Margin="0,0,10,10">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Term}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                                    <TextBlock Text="{Binding Summary}" FontSize="10.5" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                    <TextBlock Text="{Binding Note}" FontSize="9.5" FontWeight="SemiBold" Foreground="{StaticResource CyanAccentBrush}" Margin="0,5,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
+
+        <!-- Section 5: Public Support & Attribution Strip -->
+        <Border Style="{StaticResource GlassCard}" Padding="20">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,10">
+                    <TextBlock Text="PUBLIC SUPPORT &amp; OPEN-SOURCE ATTRIBUTION" FontSize="10" FontWeight="Bold" Foreground="{StaticResource StudyAccentBrush}" VerticalAlignment="Center" />
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding ActionStatus}" FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" MaxWidth="520" HorizontalAlignment="Right" />
+                </DockPanel>
+                <WrapPanel Margin="0,0,0,12">
+                    <Button Content="Copy Sanitized Support Report"
+                            Style="{StaticResource HelpActionButton}"
+                            Command="{Binding CopySanitizedReportCommand}"
+                            Margin="0,0,10,6" />
+                    <Button Content="Open GitHub Issues"
+                            Style="{StaticResource HelpActionButton}"
+                            Command="{Binding OpenGitHubIssuesCommand}"
+                            Margin="0,0,10,6" />
+                    <Button Content="Open Releases"
+                            Style="{StaticResource HelpActionButton}"
+                            Command="{Binding OpenReleasesCommand}"
+                            Margin="0,0,10,6" />
+                </WrapPanel>
+                <Border Background="#0C1218" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Padding="12,9">
+                    <TextBlock Text="Unofficial Open-Source Disclaimer: G6 Control Center is an independent community project and is not affiliated with, endorsed by, or supported by GIGABYTE Technology or Clevo Co. Hardware controls are provided as-is with strict safety locks and bounds checking; use at your own discretion. GitHub links open only on explicit click."
+                               FontSize="10" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" LineHeight="15" />
+                </Border>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</UserControl>

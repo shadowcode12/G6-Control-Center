@@ -149,19 +149,19 @@ public sealed record HardwareCapabilitySnapshot(
                     : CapabilityStatus.Unavailable,
                 Source: isClv0001TelemetryAvailable
                     ? "CLV0001 read-only EC telemetry"
-                    : "LibreHardwareMonitorLib 0.9.6 fallback",
+                    : "Unavailable (zero Ring-0 drivers)",
                 Detail: isCpuTempAvailable
-                    ? "CLV0001 EC temperature has priority; LibreHardwareMonitor CPU Package is the fallback."
-                    : "Not exposed by CLV0001 or LibreHardwareMonitor; WMI TZ0__0 is excluded."),
+                    ? "CLV0001 read-only EC temperature reading (WMI TZ0__0 is excluded)."
+                    : "Not exposed by CLV0001; WMI TZ0__0 is excluded and no Ring-0 kernel driver is shipped."),
             new(
                 Id: "cpu.package-power",
                 Name: "CPU package power",
                 Access: CapabilityAccess.ReadOnly,
                 Status: isCpuPackagePowerAvailable ? CapabilityStatus.Available : CapabilityStatus.Unavailable,
-                Source: "LibreHardwareMonitorLib 0.9.6",
+                Source: "User-mode telemetry only (zero Ring-0 drivers)",
                 Detail: isCpuPackagePowerAvailable
                     ? "Filtered package power (> 0.1 W and < 300 W)."
-                    : "Zero, non-positive, invalid, or unexposed readings are shown as N/A."),
+                    : "Not exposed in user-mode telemetry; zero Ring-0 kernel drivers are shipped."),
             new(
                 Id: "cooling.fan-rpm",
                 Name: "Fan RPM sensors",
@@ -171,10 +171,10 @@ public sealed record HardwareCapabilitySnapshot(
                     : CapabilityStatus.Unavailable,
                 Source: isClv0001TelemetryAvailable
                     ? "CLV0001 read-only CPU/GPU fan tach"
-                    : "LibreHardwareMonitorLib 0.9.6 fallback",
+                    : "Unavailable (zero Ring-0 drivers)",
                 Detail: isFanRpmAvailable
-                    ? "Read-only CPU/GPU tachometer and duty readings, with controller-exposed fan sensors as fallback."
-                    : "Not exposed by CLV0001 or the current controller interface."),
+                    ? "Read-only CPU/GPU tachometer and duty readings from CLV0001 EC telemetry."
+                    : "Not exposed by CLV0001 on the current interface."),
             new(
                 Id: "oem.clv0001-discovery",
                 Name: "CLV0001 Insyde bridge discovery",

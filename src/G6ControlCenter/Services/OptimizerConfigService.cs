@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using G6ControlCenter.Security;
 
 namespace G6ControlCenter.Services;
 
@@ -18,14 +19,12 @@ public interface IOptimizerConfigService
 
 public sealed class JsonOptimizerConfigService : IOptimizerConfigService
 {
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNameCaseInsensitive = true
-    };
+    private static readonly JsonSerializerOptions JsonOptions = ConfigValidator.CreateSafeJsonOptions();
+    private readonly IControlAuditLog? _auditLog;
 
-    public JsonOptimizerConfigService(string? configPath = null)
+    public JsonOptimizerConfigService(string? configPath = null, IControlAuditLog? auditLog = null)
     {
+        _auditLog = auditLog;
         ConfigPath = string.IsNullOrWhiteSpace(configPath)
             ? Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -43,11 +42,36 @@ public sealed class JsonOptimizerConfigService : IOptimizerConfigService
             if (!File.Exists(ConfigPath))
                 return new OptimizerConfig();
 
-            var json = File.ReadAllText(ConfigPath);
-            return JsonSerializer.Deserialize<OptimizerConfig>(json, JsonOptions) ?? new OptimizerConfig();
+            if (!ConfigValidator.TryReadSafeJsonText(ConfigPath, out var json, out var readError))
+            {
+                ConfigValidator.LogConfigWarning(_auditLog, "optimizer.json", readError ?? "Config rejected.");
+                return new OptimizerConfig();
+            }
+
+            var parsed = JsonSerializer.Deserialize<OptimizerConfig>(json, JsonOptions);
+            if (parsed is null)
+            {
+                ConfigValidator.LogConfigWarning(_auditLog, "optimizer.json", "Config deserialized to null; using defaults.");
+                return new OptimizerConfig();
+            }
+
+            var safeCustom = ConfigValidator.SanitizeProcessList(parsed.CustomBoostApps, out var rejectedCustom);
+            if (rejectedCustom > 0)
+                ConfigValidator.LogConfigWarning(_auditLog, "optimizer.json", $"Rejected {rejectedCustom} invalid custom boost app entry(ies).");
+
+            var safeUnchecked = ConfigValidator.SanitizeProcessList(parsed.UncheckedApps, out var rejectedUnchecked);
+            if (rejectedUnchecked > 0)
+                ConfigValidator.LogConfigWarning(_auditLog, "optimizer.json", $"Rejected {rejectedUnchecked} invalid unchecked app entry(ies).");
+
+            return new OptimizerConfig
+            {
+                CustomBoostApps = safeCustom,
+                UncheckedApps = safeUnchecked
+            };
         }
-        catch
+        catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException or UnauthorizedAccessException)
         {
+            ConfigValidator.LogConfigWarning(_auditLog, "optimizer.json", $"Malformed config ({ex.GetType().Name}); using defaults.");
             return new OptimizerConfig();
         }
     }
@@ -57,11 +81,17 @@ public sealed class JsonOptimizerConfigService : IOptimizerConfigService
         ArgumentNullException.ThrowIfNull(config);
         try
         {
+            var sanitized = new OptimizerConfig
+            {
+                CustomBoostApps = ConfigValidator.SanitizeProcessList(config.CustomBoostApps, out _),
+                UncheckedApps = ConfigValidator.SanitizeProcessList(config.UncheckedApps, out _)
+            };
+
             var dir = Path.GetDirectoryName(ConfigPath);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
 
-            var json = JsonSerializer.Serialize(config, JsonOptions);
+            var json = JsonSerializer.Serialize(sanitized, JsonOptions);
             File.WriteAllText(ConfigPath, json);
         }
         catch

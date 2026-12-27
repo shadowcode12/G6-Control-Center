@@ -425,6 +425,8 @@ public sealed class Clv0001FanControlViewModel : ObservableObject, IDisposable
         }
     }
 
+    public Task RestoreAutomaticForEmergencyResetAsync() => EnqueueOperationAsync(RestoreAutomaticAsync);
+
     private async Task RestoreAutomaticAsync()
     {
         var result = await _service.RestoreAutomaticAsync();

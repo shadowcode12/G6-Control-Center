@@ -111,6 +111,14 @@
                     <Setter Property="Background" Value="#142321" />
                     <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                 </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding DataContext.ActiveWorkspace, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="{x:Static ui:Workspace.HelpCenter}" />
+                        <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="{x:Static ui:Workspace.HelpCenter}" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Background" Value="#142321" />
+                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                </MultiDataTrigger>
             </Style.Triggers>
         </Style>
         <Style x:Key="DashboardMonitoringVisibility" TargetType="FrameworkElement">
@@ -211,6 +219,14 @@
             <Setter Property="Visibility" Value="Collapsed" />
             <Style.Triggers>
                 <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.Diagnostics}">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="HelpCenterPageVisibility" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ActiveWorkspace}" Value="{x:Static ui:Workspace.HelpCenter}">
                     <Setter Property="Visibility" Value="Visible" />
                 </DataTrigger>
             </Style.Triggers>
@@ -587,6 +603,7 @@
         <KeyBinding Key="D6" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Keyboard}" />
         <KeyBinding Key="D7" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Optimizer}" />
         <KeyBinding Key="D8" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Diagnostics}" />
+        <KeyBinding Key="D9" Modifiers="Control" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.HelpCenter}" />
     </Window.InputBindings>
     <Grid>
         <Grid.ColumnDefinitions>
@@ -653,6 +670,12 @@
                         <StackPanel Orientation="Horizontal">
                             <Path Data="M7,2 A5,5 0 1,1 6.9,2 Z M11,11 L16,16" Stroke="{StaticResource MutedBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" Width="15" Height="15" Stretch="Uniform" Margin="0,0,12,0" VerticalAlignment="Center" />
                             <TextBlock Text="Diagnostics" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="12.5" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource WorkspaceNavigationButton}" Tag="{x:Static ui:Workspace.HelpCenter}" Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.HelpCenter}" AutomationProperties.Name="Help Center workspace">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M9,1 A8,8 0 1,1 8.9,1 Z M6.6,6.6 A2.6,2.6 0 1,1 9.5,9.1 C9,9.3 9,9.8 9,10.5 M9,13.2 H9.05" Stroke="{StaticResource CyanAccentBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="15" Height="15" Stretch="Uniform" Margin="0,0,12,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Help Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" FontSize="12.5" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -2495,6 +2518,9 @@
                         <TextBox x:Name="DiagnosticLogTextBox" Text="{Binding Diagnostics.LogContent, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" Height="280" Background="#0C1218" Foreground="#C5D0DC" BorderBrush="#2A3948" FontFamily="Consolas" FontSize="10" Padding="10" TextChanged="DiagnosticLogTextBox_TextChanged" IsVisibleChanged="DiagnosticLogTextBox_IsVisibleChanged" />
                     </StackPanel>
                 </Border>
+
+                <!-- Lazy-loaded on first navigation to Ctrl+9 to keep startup RAM untouched -->
+                <ContentControl x:Name="HelpCenterHost" Style="{StaticResource HelpCenterPageVisibility}" />
 
                 <TextBlock Text="{Binding FooterStatus}" Foreground="{StaticResource MutedBrush}" FontSize="10" HorizontalAlignment="Right" Margin="0,18,16,0" />
             </StackPanel>
