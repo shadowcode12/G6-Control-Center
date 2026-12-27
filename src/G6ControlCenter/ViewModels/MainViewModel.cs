@@ -311,9 +311,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>Re-applies saved overrides. Does nothing on an unverified model or without elevation.</summary>
     private async Task RestoreStartupProfileAsync(StartupProfile saved)
     {
-        if (!saved.RestoreOnStartup || !_fanService.IsAvailable)
+        // Smart Auto manages the hardware itself, so saved manual values must not override it.
+        if (!saved.RestoreOnStartup || SmartAutoEnabled || !_fanService.IsAvailable)
             return;
 
+        _startupProfile.Restoring = true;
         try
         {
             if (saved.Fan is { } fan)
@@ -345,6 +347,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or System.IO.IOException or UnauthorizedAccessException)
         {
             DiagnosticActionStatus = $"Could not restore saved settings: {ex.Message}";
+        }
+        finally
+        {
+            _startupProfile.Restoring = false;
         }
     }
 

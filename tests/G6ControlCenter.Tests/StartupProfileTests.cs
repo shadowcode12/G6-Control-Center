@@ -29,6 +29,28 @@ public sealed class StartupProfileTests
     }
 
     [Fact]
+    public void RestoringDoesNotOverwriteSavedValuesButStillAllowsClearing()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"g6-{Guid.NewGuid():N}.json");
+        try
+        {
+            new StartupProfileService(path).TrackCpuPower(new CpuPowerLimitsState(35, 50, 70, false, true));
+            var profile = new StartupProfileService(path) { Restoring = true };
+
+            profile.TrackCpuPower(new CpuPowerLimitsState(20, 30, 40, false, true));
+            Assert.Equal(new SavedCpuPowerSettings(35, 50, 70), profile.Current.CpuPower);
+
+            profile.Restoring = false;
+            profile.TrackCpuPower(CpuPowerLimitsState.EcDefault);
+            Assert.Null(profile.Current.CpuPower);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void StartupTaskRunsElevatedOnBatteryInTheTray()
     {
         var xml = WindowsStartupRegistration.BuildTaskXml(@"C:\A & B\app.exe", @"PC\me");

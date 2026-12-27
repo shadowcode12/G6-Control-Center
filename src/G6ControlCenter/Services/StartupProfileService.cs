@@ -34,6 +34,9 @@ public sealed class StartupProfileService
 
     public bool Suspended { get; set; }
 
+    /// <summary>Set while saved values are being applied, so a failed write cannot overwrite them.</summary>
+    public bool Restoring { get; set; }
+
     public StartupProfile Current { get { lock (_gate) return _current; } }
 
     public void SetRestoreOnStartup(bool enabled) => Update(p => p with { RestoreOnStartup = enabled });
@@ -46,6 +49,9 @@ public sealed class StartupProfileService
         if (fan.HasSessionOverride)
         {
             _fanActive = true;
+            if (Restoring)
+                return;
+
             var curves = fan.LastAppliedCurves;
             Update(p => p with { Fan = new SavedFanSettings(fan.CurrentMode, fan.CurrentIncrementPercent, curves?.Cpu, curves?.Gpu) });
         }
@@ -64,6 +70,9 @@ public sealed class StartupProfileService
         if (state.HasSessionOverride)
         {
             _cpuActive = true;
+            if (Restoring)
+                return;
+
             Update(p => p with { CpuPower = new SavedCpuPowerSettings(state.Pl1Watts, state.Pl2Watts, state.Pl4Watts) });
         }
         else if (_cpuActive)
