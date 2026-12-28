@@ -245,21 +245,38 @@ public sealed class SmartAutoV2OptimizationTests
     {
         var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondApplied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var appliedTiers = new List<AdaptiveTier>();
-        var paused = false;
+        using var paused = new ManualResetEventSlim(false);
+        var firstBlocked = false;
+
+        AdaptiveTier[] SnapshotApplied()
+        {
+            lock (appliedTiers)
+                return [.. appliedTiers];
+        }
 
         using var queue = new SmartAutoApplyQueue(
             applyHandler: async (req, _) =>
             {
-                if (appliedTiers.Count == 0)
+                if (!firstBlocked)
                 {
+                    firstBlocked = true;
                     firstEntered.TrySetResult();
                     await releaseFirst.Task;
                 }
+
+                int count;
                 lock (appliedTiers)
+                {
                     appliedTiers.Add(req.Decision.PowerTier);
+                    count = appliedTiers.Count;
+                }
+
+                if (count >= 2)
+                    secondApplied.TrySetResult();
             },
-            isManuallyPaused: () => paused);
+            isManuallyPaused: () => paused.IsSet);
 
         SmartAutoApplyRequest MakeReq(AdaptiveTier tier) =>
             new(
@@ -273,22 +290,26 @@ public sealed class SmartAutoV2OptimizationTests
 
         // First occupies consumer; rapid burst overwrites buffered slot with Gaming (DropOldest drops Entertainment/Editing!)
         Assert.True(queue.Enqueue(MakeReq(AdaptiveTier.Study)));
-        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.True(queue.Enqueue(MakeReq(AdaptiveTier.Entertainment)));
         Assert.True(queue.Enqueue(MakeReq(AdaptiveTier.Editing)));
         Assert.True(queue.Enqueue(MakeReq(AdaptiveTier.Gaming)));
 
         releaseFirst.TrySetResult();
-        await Task.Delay(120);
+        await secondApplied.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.Equal([AdaptiveTier.Study, AdaptiveTier.Gaming], appliedTiers);
+        Assert.Equal([AdaptiveTier.Study, AdaptiveTier.Gaming], SnapshotApplied());
 
         // When manually paused, queued requests are skipped.
-        paused = true;
+        paused.Set();
         Assert.True(queue.Enqueue(MakeReq(AdaptiveTier.Editing)));
-        await Task.Delay(60);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (queue.SkippedPausedCount < 1 && sw.Elapsed < TimeSpan.FromSeconds(5))
+            await Task.Delay(15);
+
         Assert.Equal(1, queue.SkippedPausedCount);
-        Assert.Equal([AdaptiveTier.Study, AdaptiveTier.Gaming], appliedTiers);
+        Assert.Equal([AdaptiveTier.Study, AdaptiveTier.Gaming], SnapshotApplied());
     }
 
     [Fact]
