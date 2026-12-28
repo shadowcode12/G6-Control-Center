@@ -38,7 +38,8 @@ public sealed record SmartAutoSensorSnapshot(
     double UserIdleSeconds,
     bool IsTrackedProcessAliveAndBusy = false,
     bool IsInternalPanelTarget = true,
-    bool IsTrackedProcessAlive = true);
+    bool IsTrackedProcessAlive = true,
+    Services.DgpuPowerState DgpuPowerState = Services.DgpuPowerState.Unknown);
 
 public sealed class SmartAutoEngineState
 {

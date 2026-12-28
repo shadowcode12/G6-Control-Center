@@ -411,6 +411,15 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(DiagnosticLogTextBox.ScrollToEnd));
     }
 
+    private void MasterVolumeSlider_DragStarted(object sender, System.Windows.Controls.Primitives.DragStartedEventArgs e) =>
+        _viewModel.QuickControls.IsDraggingVolume = true;
+
+    private void MasterVolumeSlider_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e) =>
+        _viewModel.QuickControls.IsDraggingVolume = false;
+
+    private void MasterVolumeSlider_LostMouseCapture(object sender, System.Windows.Input.MouseEventArgs e) =>
+        _viewModel.QuickControls.IsDraggingVolume = false;
+
     private void RelaunchAsAdmin_Click(object sender, RoutedEventArgs e)
     {
         try

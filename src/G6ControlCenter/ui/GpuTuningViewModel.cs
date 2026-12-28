@@ -132,8 +132,13 @@ public sealed class GpuTuningViewModel : ObservableObject, IDisposable
         else if (wokeFromGated || !_hasProbedOffsetsOnWake)
         {
             _hasProbedOffsetsOnWake = true;
-            if (StatusMessage.Contains("dGPU Gated", StringComparison.OrdinalIgnoreCase))
-                StatusMessage = "RTX 4060 online — probing offset capabilities…";
+            if (StatusMessage.Contains("dGPU Gated", StringComparison.OrdinalIgnoreCase) ||
+                StatusMessage.Contains("probing", StringComparison.OrdinalIgnoreCase))
+            {
+                StatusMessage = IsUnlocked
+                    ? "RTX 4060 online — ready for GPU tuning."
+                    : "RTX 4060 online — unlock GPU Tuning to apply changes.";
+            }
             _ = ProbeOffsetsOnWakeAsync();
         }
 
@@ -144,6 +149,7 @@ public sealed class GpuTuningViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanApplyGpuClockCap));
         OnPropertyChanged(nameof(AreGpuOffsetsEditable));
         OnPropertyChanged(nameof(IsPowerLimitAdjustable));
+        OnPropertyChanged(nameof(PowerLimitSummary));
         OnPropertyChanged(nameof(DiagnosticSummary));
     }
 
@@ -201,19 +207,32 @@ public sealed class GpuTuningViewModel : ObservableObject, IDisposable
                 CoreOffsetMHz = 0;
                 MemoryOffsetMHz = 0;
                 IsClockLockEnabled = false;
+                StatusMessage = "Preset selected: Stock Default (0 / 0 MHz, Unlocked).";
                 break;
             case "Efficient":
                 CoreOffsetMHz = 0;
                 MemoryOffsetMHz = 0;
-                IsClockLockEnabled = true;
                 MaxClockLockMHz = 1800;
+                IsClockLockEnabled = true;
+                StatusMessage = "Preset selected: Cool & Efficient (0 / 0 MHz, 1800 MHz cap).";
                 break;
             case "GamingOC":
                 CoreOffsetMHz = 120;
                 MemoryOffsetMHz = 400;
                 IsClockLockEnabled = false;
+                StatusMessage = IsOffsetsVbiosLocked
+                    ? "Preset selected: Gaming OC (offsets VBIOS locked on this GPU; clock cap unlocked)."
+                    : "Preset selected: Gaming OC (+120 / +400 MHz, Unlocked).";
                 break;
+            default:
+                return;
         }
+
+        OnPropertyChanged(nameof(CoreOffsetMHz));
+        OnPropertyChanged(nameof(MemoryOffsetMHz));
+        OnPropertyChanged(nameof(IsClockLockEnabled));
+        OnPropertyChanged(nameof(MaxClockLockMHz));
+        NotifyState();
     }
 
     public async Task ApplyTuningAsync()

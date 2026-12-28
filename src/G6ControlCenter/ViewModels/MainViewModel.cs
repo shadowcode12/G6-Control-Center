@@ -19,6 +19,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 {
     private readonly SystemMetricsService _metrics = new();
     private readonly NvidiaSmiService _nvidia = new();
+    private readonly NvmlTelemetryService _nvmlTelemetry = new();
     private readonly CpuPerformanceClockService _cpuClock = new();
     private readonly InsydeBridgeDiscoveryService _bridgeDiscovery = new();
     private readonly Clv0001ReadOnlyTelemetryProvider _clv0001Telemetry = new();
@@ -40,6 +41,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly ISystemActivityMonitor _activityMonitor = new Win32SystemActivityMonitor();
     private bool _isDisplayOff;
     private bool _smartAutoEnabled;
+    private bool _smartAutoNeedsInitialOverlaySync;
     private AdaptiveTier _smartAutoActiveTier = AdaptiveTier.Study;
     private string _smartAutoStatus = "Off · Click to enable adaptive switching.";
     private string _smartAutoTriggerText = "Idle · Click card to enable";
@@ -278,6 +280,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private HardwareCapabilitySnapshot _capabilities = HardwareCapabilitySnapshot.Create();
     private string _capabilitySummary = HardwareCapabilitySnapshot.Create().Summary;
 
+    // 4-state GPU UI status (never shows "Sleeping (D3)" or "0W" for AwakePausedOnBattery)
+    private GpuUiState _gpuUiState = GpuUiState.Active;
+
     private readonly StartupProfileService _startupProfile;
     private readonly IClv0001FanControlService _fanService;
     private readonly ICpuPowerTuningService _cpuPowerService;
@@ -413,11 +418,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public MainViewModel(
         IUserPreferencesService preferencesService,
         IFanPresetService presetService)
+        : this(preferencesService, presetService, powerOverlayService: null)
+    {
+    }
+
+    internal MainViewModel(
+        IUserPreferencesService preferencesService,
+        IFanPresetService presetService,
+        IWindowsPowerOverlayService? powerOverlayService)
     {
         _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
         _controlAuditLog = new FileControlAuditLog();
         _startupProfile = new StartupProfileService(auditLog: _controlAuditLog);
-        _powerOverlayService = new WindowsPowerOverlayService(auditLog: _controlAuditLog);
+        _powerOverlayService = powerOverlayService ?? new WindowsPowerOverlayService(auditLog: _controlAuditLog);
         _smartAutoConfigService = new JsonSmartAutoConfigService(auditLog: _controlAuditLog);
         _smartAutoConfig = _smartAutoConfigService.Load();
         _adaptiveEngine = new AdaptivePerformanceEngine(_smartAutoConfig);
@@ -719,11 +732,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (value)
             {
                 _activeMasterProfile = null;
+                _smartAutoNeedsInitialOverlaySync = true;
                 SmartAutoTriggerText = "Monitoring AC, load & apps…";
                 SmartAutoStatus = $"Active: {_smartAutoActiveTier} · Monitoring AC/load/apps…";
             }
             else
             {
+                _smartAutoNeedsInitialOverlaySync = false;
                 SmartAutoTriggerText = "Adaptive mode off";
                 SmartAutoStatus = "Off · Click to enable adaptive switching.";
             }
@@ -749,7 +764,112 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool IsEntertainmentActive => !SmartAutoEnabled && _activeMasterProfile == MasterProfileKind.Entertainment;
     public bool IsEditingActive => !SmartAutoEnabled && _activeMasterProfile == MasterProfileKind.Editing;
     public bool IsGamingActive => !SmartAutoEnabled && _activeMasterProfile == MasterProfileKind.Gaming;
-    public bool IsDgpuGated => !_isNvidiaAvailable;
+    public GpuUiState GpuUiState => _gpuUiState;
+    public DgpuPowerState LastDgpuPowerState => _lastDgpuPowerState;
+    public bool IsDgpuOnlineUi => _gpuUiState == GpuUiState.Active;
+    public bool IsDgpuSleepingOrGated => _gpuUiState is GpuUiState.AsleepD3 or GpuUiState.HardwareGated;
+    public bool IsDgpuPausedOnBattery => _gpuUiState == GpuUiState.AwakePausedOnBattery;
+    /// <summary>True only when the dGPU is genuinely in D3 sleep or PCIe hardware-gated (never when AwakePausedOnBattery).</summary>
+    public bool IsDgpuGated => IsDgpuSleepingOrGated;
+
+    public static GpuUiState ResolveGpuUiState(
+        bool isOnBattery,
+        bool matchedGameRunning,
+        bool isNvidiaAvailable,
+        DgpuPowerState dgpuPowerState)
+    {
+        if (dgpuPowerState == DgpuPowerState.HardwareGated)
+            return GpuUiState.HardwareGated;
+
+        if (dgpuPowerState == DgpuPowerState.AsleepD3 && (!isOnBattery || !matchedGameRunning))
+            return GpuUiState.AsleepD3;
+
+        if (isOnBattery && !matchedGameRunning)
+            return GpuUiState.AwakePausedOnBattery;
+
+        return isNvidiaAvailable ? GpuUiState.Active : GpuUiState.Active;
+    }
+
+    public string DgpuPowerStatusLabel =>
+        _gpuUiState switch
+        {
+            GpuUiState.Active => "RTX 4060 Online",
+            GpuUiState.AwakePausedOnBattery => "Awake · NVML paused on DC",
+            GpuUiState.AsleepD3 => "RTX 4060 Sleeping (D3)",
+            GpuUiState.HardwareGated => "Hardware Gated (iGPU-Only · 0W)",
+            _ => "RTX 4060 Status Unknown"
+        };
+
+    public string DgpuPowerDetailedLabel =>
+        _gpuUiState switch
+        {
+            GpuUiState.Active => _isNvidiaAvailable ? $"Online · {_gpuName}" : "Online (no driver telemetry)",
+            GpuUiState.AwakePausedOnBattery => "Awake · NVML paused on DC (not in D3 sleep)",
+            GpuUiState.AsleepD3 => "RTX 4060 in PCI D3 sleep state (0W)",
+            GpuUiState.HardwareGated => "Hardware Gated (iGPU-Only · 0W)",
+            _ => "RTX 4060 Status Unknown"
+        };
+
+    public string DgpuPowerValue =>
+        _gpuUiState switch
+        {
+            GpuUiState.Active when _isNvidiaAvailable => _gpuPowerValue,
+            GpuUiState.AwakePausedOnBattery => "Paused (DC)",
+            GpuUiState.AsleepD3 => "0 W (D3 sleep)",
+            GpuUiState.HardwareGated => "0 W (hardware gated)",
+            _ => "N/A"
+        };
+
+    public string GpuDashboardChipText =>
+        _gpuUiState switch
+        {
+            GpuUiState.AwakePausedOnBattery => "Awake · NVML paused on DC",
+            GpuUiState.AsleepD3 => "iGPU Mode · D3 Sleep",
+            GpuUiState.HardwareGated => "Hardware Gated · 0W",
+            _ => string.Empty
+        };
+
+    public string GpuSleepBadgeText =>
+        _gpuUiState switch
+        {
+            GpuUiState.AsleepD3 => "RTX 4060 sleeping (0W)",
+            GpuUiState.HardwareGated => "Hardware Gated (iGPU-Only · 0W)",
+            _ => string.Empty
+        };
+
+    public string GpuSleepBannerTitle =>
+        _gpuUiState switch
+        {
+            GpuUiState.AsleepD3 => "RTX 4060 Sleeping (D3 · Zero Power Draw)",
+            GpuUiState.HardwareGated => "Hardware Gated (iGPU-Only · 0W)",
+            _ => string.Empty
+        };
+
+    public string GpuSleepBannerSubtitle =>
+        _gpuUiState switch
+        {
+            GpuUiState.AsleepD3 => "PCI D3 sleep detected via cfgmgr32. NVML polling stays paused until the RTX 4060 wakes.",
+            GpuUiState.HardwareGated => "NVIDIA display adapter is phantom/hardware-gated (OEM Power Saving). Telemetry resumes automatically when re-enabled.",
+            _ => string.Empty
+        };
+
+    private void NotifyGpuUiStateChanged()
+    {
+        OnPropertyChanged(nameof(GpuUiState));
+        OnPropertyChanged(nameof(LastDgpuPowerState));
+        OnPropertyChanged(nameof(IsDgpuOnlineUi));
+        OnPropertyChanged(nameof(IsDgpuSleepingOrGated));
+        OnPropertyChanged(nameof(IsDgpuPausedOnBattery));
+        OnPropertyChanged(nameof(IsDgpuGated));
+        OnPropertyChanged(nameof(DgpuPowerStatusLabel));
+        OnPropertyChanged(nameof(DgpuPowerDetailedLabel));
+        OnPropertyChanged(nameof(DgpuPowerValue));
+        OnPropertyChanged(nameof(GpuDashboardChipText));
+        OnPropertyChanged(nameof(GpuSleepBadgeText));
+        OnPropertyChanged(nameof(GpuSleepBannerTitle));
+        OnPropertyChanged(nameof(GpuSleepBannerSubtitle));
+    }
+
     public string ActiveCpuModeChip => $"{SystemControls.CpuTurboBoostLabel} · {SystemControls.CpuPowerDiagnosticSummary}";
     public string KeyboardQuickSummary => SystemControls.KeyboardQuickSummary;
     public string KeyboardQuickChip => KeyboardQuickSummary;
@@ -1009,6 +1129,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (_isRunning) return;
 
         _isRunning = true;
+        if (SmartAutoEnabled)
+            _smartAutoNeedsInitialOverlaySync = true;
         Refresh();
         _ = RefreshStartWithWindowsAsync();
 
@@ -1113,24 +1235,37 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             try
             {
-                if (isOnBattery)
-                {
-                    dState = _dgpuPowerMonitor.QueryPowerState();
-                    var matchedGameRunning = IsMatchedGamingProcessRunning();
-                    // On DC, never call NVML/nvidia-smi unless a matched Gaming process is running.
-                    if (!matchedGameRunning)
-                    {
-                        if (dState == DgpuPowerState.AsleepD3)
-                            await _dispatcher.InvokeAsync(ApplyDgpuAsleepSnapshot);
-                        else
-                            await _dispatcher.InvokeAsync(() => ApplyDgpuNvmlPausedOnBatterySnapshot(dState));
+                // Always check cfgmgr32 power state on BOTH AC and DC so polling never wakes a sleeping/gated RTX 4060.
+                dState = _dgpuPowerMonitor.QueryPowerState();
+                var matchedGameRunning = isOnBattery && IsMatchedGamingProcessRunning();
 
-                        await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
-                        continue;
-                    }
+                if (dState == DgpuPowerState.HardwareGated)
+                {
+                    _nvmlTelemetry.Shutdown();
+                    await _dispatcher.InvokeAsync(ApplyDgpuHardwareGatedSnapshot);
+                    await Task.Delay(TimeSpan.FromSeconds(isOnBattery ? 3 : 2), cancellationToken);
+                    continue;
                 }
 
-                snapshot = await _nvidia.ReadAsync(cancellationToken);
+                if (dState == DgpuPowerState.AsleepD3 && (!isOnBattery || !matchedGameRunning))
+                {
+                    _nvmlTelemetry.Shutdown();
+                    await _dispatcher.InvokeAsync(ApplyDgpuAsleepSnapshot);
+                    await Task.Delay(TimeSpan.FromSeconds(isOnBattery ? 3 : 2), cancellationToken);
+                    continue;
+                }
+
+                if (isOnBattery && !matchedGameRunning)
+                {
+                    // On DC, never call NVML/nvidia-smi unless a matched Gaming process is running.
+                    _nvmlTelemetry.Shutdown();
+                    await _dispatcher.InvokeAsync(() => ApplyDgpuNvmlPausedOnBatterySnapshot(dState));
+                    await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
+                    continue;
+                }
+
+                if (!_nvmlTelemetry.TryRead(out snapshot, out var shouldFallbackToSmi) && shouldFallbackToSmi)
+                    snapshot = await _nvidia.ReadAsync(cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -1148,7 +1283,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
+                // Gentle 2s cadence on AC (instead of aggressive 1s child process spawning), 3s on DC.
+                await Task.Delay(TimeSpan.FromSeconds(isOnBattery ? 3 : 2), cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -1573,7 +1709,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public static bool ShouldPollNvmlOnBattery(bool isOnBattery, bool isMatchedGameRunning) =>
         !isOnBattery || isMatchedGameRunning;
 
-    private void EvaluateSmartAuto(double? cpuLoadPercent)
+    public const double MinValidGpuEcFallbackTempC = 20.0;
+
+    /// <summary>
+    /// Filters Clevo's 20°C placeholder EC GPU temperature reading (and invalid/zero values)
+    /// when NVML is unavailable or paused on battery.
+    /// </summary>
+    public static double? FilterGpuEcTempFallback(double? gpuEcTempC) =>
+        gpuEcTempC is double t && double.IsFinite(t) && t > MinValidGpuEcFallbackTempC
+            ? t
+            : null;
+
+    internal void SetClv0001SnapshotForTest(Clv0001SensorSnapshot? snapshot) => _clv0001Snapshot = snapshot;
+
+    internal double? LastEvaluatedGpuFallbackTempC { get; private set; }
+    internal bool LastEvaluatedGpuTempValid { get; private set; }
+
+    internal void EvaluateSmartAuto(double? cpuLoadPercent)
     {
         var isOnAc = !IsOnBatteryPower();
         var proc = _foregroundMonitor.GetActiveProcessName();
@@ -1587,12 +1739,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var idleSeconds = _activityMonitor.GetUserIdleSeconds();
         var isInternalPanel = InternalDisplayDetector.IsPrimaryInternalPanel();
         var cpuTemp = _clv0001Snapshot?.CpuTempC;
-        // If dGPU is awake but NVML is not polled, use existing CLV0001 GPU temp reading if present; else stale.
-        double? gpuTemp = _isDgpuAsleep
+        var isDgpuOffOrGated = _isDgpuAsleep || _lastDgpuPowerState is DgpuPowerState.AsleepD3 or DgpuPowerState.HardwareGated;
+        // If dGPU is awake but NVML is not polled, use existing CLV0001 GPU temp reading if > 20°C; else stale.
+        var fallbackEcTemp = FilterGpuEcTempFallback(_clv0001Snapshot?.GpuEcTempC);
+        double? gpuTemp = isDgpuOffOrGated
             ? null
-            : (_lastGpuTempC ?? _clv0001Snapshot?.GpuEcTempC);
-        var isGpuTempValid = !_isDgpuAsleep && gpuTemp is double gt && double.IsFinite(gt) && gt > 0;
-        var isDgpuAwake = !_isDgpuAsleep && (_isNvidiaAvailable || _lastDgpuPowerState == DgpuPowerState.AwakeD0);
+            : (_lastGpuTempC ?? fallbackEcTemp);
+        var isGpuTempValid = !isDgpuOffOrGated && gpuTemp is double gt && double.IsFinite(gt) && gt > 0;
+        LastEvaluatedGpuFallbackTempC = gpuTemp;
+        LastEvaluatedGpuTempValid = isGpuTempValid;
+        var isDgpuAwake = !isDgpuOffOrGated && (_isNvidiaAvailable || _lastDgpuPowerState == DgpuPowerState.AwakeD0);
         var nowUtc = DateTimeOffset.UtcNow;
 
         var snapshot = new SmartAutoSensorSnapshot(
@@ -1608,9 +1764,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             GpuTempC: gpuTemp,
             IsGpuTempValid: isGpuTempValid,
             Gpu3DLoadPercent: _lastGpuLoadPercent,
-            IsGpuLoadValid: _isNvidiaAvailable && !_isDgpuAsleep && _lastGpuLoadPercent.HasValue,
+            IsGpuLoadValid: _isNvidiaAvailable && !isDgpuOffOrGated && _lastGpuLoadPercent.HasValue,
             IsDgpuActive: isDgpuAwake,
-            IsDgpuAsleep: _isDgpuAsleep,
+            IsDgpuAsleep: isDgpuOffOrGated,
             ForegroundProcessName: proc,
             ForegroundProcessId: fgPid,
             IsFullscreenD3D: isFullscreenD3d,
@@ -1620,9 +1776,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             UserIdleSeconds: idleSeconds,
             IsTrackedProcessAliveAndBusy: trackedBusy,
             IsInternalPanelTarget: isInternalPanel,
-            IsTrackedProcessAlive: trackedAlive);
+            IsTrackedProcessAlive: trackedAlive,
+            DgpuPowerState: _lastDgpuPowerState);
 
         var decision = SmartAutoV2Evaluator.Evaluate(snapshot, _smartAutoState, nowUtc, _smartAutoConfig);
+
+        // Immediately sync Windows power plan (e.g. High/Ultimate Performance -> Balanced) + overlay
+        // on startup / Smart Auto enable instead of waiting for a later tier transition.
+        if (SmartAutoEnabled && _smartAutoNeedsInitialOverlaySync)
+        {
+            _smartAutoNeedsInitialOverlaySync = false;
+            _ = _powerOverlayService.ApplyOverlayForTier(decision.PowerTier, isOnBattery: !isOnAc);
+            OsControls.SyncSelectedPowerPlanToActive();
+        }
 
         SmartAutoActiveTier = decision.PowerTier;
         if (decision.IsTierTransition || decision.IsFanFloorTransition)
@@ -1739,69 +1905,100 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(Clv0001LiveSummary));
     }
 
-    private void ApplyDgpuNvmlPausedOnBatterySnapshot(DgpuPowerState dState)
+    internal void ApplyDgpuNvmlPausedOnBatterySnapshot(DgpuPowerState dState)
     {
         _lastDgpuPowerState = dState;
         _isDgpuAsleep = false;
+        _gpuUiState = GpuUiState.AwakePausedOnBattery;
         _lastGpuLoadPercent = null;
         _lastGpuTempC = null;
 
         var prevAvailable = _isNvidiaAvailable;
         _isNvidiaAvailable = false;
         if (prevAvailable != _isNvidiaAvailable)
-        {
             OnPropertyChanged(nameof(IsNvidiaAvailable));
-            OnPropertyChanged(nameof(IsDgpuGated));
-        }
 
-        GpuStatus = "Battery Saver · NVML paused on DC (no matched Gaming process)";
-        GpuName = "NVIDIA RTX 4060 (NVML paused on DC)";
+        var validEcTemp = FilterGpuEcTempFallback(_clv0001Snapshot?.GpuEcTempC);
+        GpuStatus = "Awake · NVML paused on DC (no matched Gaming process)";
+        GpuName = "NVIDIA RTX 4060 (Awake · NVML paused on DC)";
         GpuUsageValue = "Paused";
-        GpuTemperatureValue = _clv0001Snapshot?.GpuEcTempC is double ec && ec > 0 ? $"{ec:0}°C" : "N/A";
+        GpuTemperatureValue = validEcTemp is double ec ? $"{ec:0}°C" : "N/A";
         GpuMemoryValue = "Paused";
         GpuPowerValue = "Paused";
         GpuCoreClockValue = "Paused";
         GpuMemoryClockValue = "Paused";
         GpuUsage = 0;
         GpuMemoryUsage = 0;
-        GpuTemperaturePercent = 0;
-        GpuUsageDetail = "NVML skipped on DC until a matched Gaming process runs";
-        GpuTemperatureDetail = _clv0001Snapshot?.GpuEcTempC is double t && t > 0
+        GpuTemperaturePercent = validEcTemp is double ect ? Math.Clamp(ect, 0, 100) : 0;
+        GpuUsageDetail = "Awake · NVML skipped on DC until a matched Gaming process runs";
+        GpuTemperatureDetail = validEcTemp is not null
             ? "CLV0001 EC GPU temperature fallback"
-            : "Stale / awaiting CLV0001 or Gaming process";
+            : "Warming up / awaiting valid EC temp or Gaming process";
+        NotifyGpuUiStateChanged();
         GpuTuning.NotifyAvailabilityOrLockChanged();
         UpdateGpuEcTemperature();
         UpdateCapabilities();
     }
 
-    private void ApplyDgpuAsleepSnapshot()
+    internal void ApplyDgpuAsleepSnapshot()
     {
         _lastDgpuPowerState = DgpuPowerState.AsleepD3;
         _isDgpuAsleep = true;
+        _gpuUiState = GpuUiState.AsleepD3;
         _lastGpuLoadPercent = null;
         _lastGpuTempC = null;
 
         var prevAvailable = _isNvidiaAvailable;
         _isNvidiaAvailable = false;
         if (prevAvailable != _isNvidiaAvailable)
-        {
             OnPropertyChanged(nameof(IsNvidiaAvailable));
-            OnPropertyChanged(nameof(IsDgpuGated));
-        }
 
-        GpuStatus = "Asleep · D3 (battery polling paused to keep RTX 4060 asleep)";
-        GpuName = "NVIDIA RTX 4060 (Asleep · D3)";
+        GpuStatus = "RTX 4060 Sleeping (D3) · polling paused";
+        GpuName = "NVIDIA RTX 4060 (Sleeping · D3)";
         GpuUsageValue = "Asleep";
         GpuTemperatureValue = "Asleep";
         GpuMemoryValue = "Asleep";
-        GpuPowerValue = "Asleep";
+        GpuPowerValue = "0 W";
         GpuCoreClockValue = "Asleep";
         GpuMemoryClockValue = "Asleep";
         GpuUsage = 0;
         GpuMemoryUsage = 0;
         GpuTemperaturePercent = 0;
         GpuUsageDetail = "dGPU in PCI D3 sleep state (cfgmgr32)";
-        GpuTemperatureDetail = "NVML/nvidia-smi polling paused on battery";
+        GpuTemperatureDetail = "NVML polling paused to keep RTX 4060 asleep";
+        NotifyGpuUiStateChanged();
+        GpuTuning.NotifyAvailabilityOrLockChanged();
+        UpdateGpuEcTemperature();
+        UpdateCapabilities();
+    }
+
+    internal void ApplyDgpuHardwareGatedSnapshot()
+    {
+        _lastDgpuPowerState = DgpuPowerState.HardwareGated;
+        _isDgpuAsleep = true;
+        _gpuUiState = GpuUiState.HardwareGated;
+        _lastGpuLoadPercent = null;
+        _lastGpuTempC = null;
+
+        var prevAvailable = _isNvidiaAvailable;
+        _isNvidiaAvailable = false;
+        if (prevAvailable != _isNvidiaAvailable)
+            OnPropertyChanged(nameof(IsNvidiaAvailable));
+
+        GpuStatus = "Hardware Gated (iGPU-Only · 0W)";
+        GpuName = "NVIDIA RTX 4060 (Hardware Gated)";
+        GpuUsageValue = "Gated";
+        GpuTemperatureValue = "Gated";
+        GpuMemoryValue = "Gated";
+        GpuPowerValue = "0 W";
+        GpuCoreClockValue = "Gated";
+        GpuMemoryClockValue = "Gated";
+        GpuUsage = 0;
+        GpuMemoryUsage = 0;
+        GpuTemperaturePercent = 0;
+        GpuUsageDetail = "NVIDIA display node phantom / hardware-gated (OEM Power Saving)";
+        GpuTemperatureDetail = "iGPU-only mode · zero dGPU power draw";
+        NotifyGpuUiStateChanged();
         GpuTuning.NotifyAvailabilityOrLockChanged();
         UpdateGpuEcTemperature();
         UpdateCapabilities();
@@ -1810,15 +2007,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void ApplyGpuSnapshot(GpuSnapshot snapshot, DgpuPowerState dState = DgpuPowerState.Unknown)
     {
         _lastDgpuPowerState = dState;
-        _isDgpuAsleep = false;
+        _isDgpuAsleep = dState is DgpuPowerState.AsleepD3 or DgpuPowerState.HardwareGated;
+        _gpuUiState = snapshot.IsAvailable
+            ? GpuUiState.Active
+            : dState switch
+            {
+                DgpuPowerState.HardwareGated => GpuUiState.HardwareGated,
+                DgpuPowerState.AsleepD3 => GpuUiState.AsleepD3,
+                _ => GpuUiState.Active
+            };
         GpuStatus = snapshot.StatusMessage;
         var prevAvailable = _isNvidiaAvailable;
         _isNvidiaAvailable = snapshot.IsAvailable;
         if (prevAvailable != _isNvidiaAvailable)
-        {
             OnPropertyChanged(nameof(IsNvidiaAvailable));
-            OnPropertyChanged(nameof(IsDgpuGated));
-        }
+        NotifyGpuUiStateChanged();
         GpuTuning.NotifyAvailabilityOrLockChanged();
         UpdateGpuEcTemperature();
         UpdateCapabilities();
@@ -2192,6 +2395,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _clv0001PollingCts?.Dispose();
         _clv0001PollingCts = null;
         _clv0001Telemetry.Dispose();
+        _nvmlTelemetry.Dispose();
         _smartAutoApplyQueue.Dispose();
         _hardwareWriteGate.Dispose();
         _foregroundMonitor.Dispose();

@@ -15,6 +15,7 @@ public sealed class DeviceQuickControlsViewModel : ObservableObject, IDisposable
     private bool _isWinKeyLocked;
     private bool _autoLockWinKeyInGaming;
     private bool _initialized;
+    private bool _isDraggingVolume;
 
     public DeviceQuickControlsViewModel(IDeviceQuickControlsService? service = null)
     {
@@ -39,6 +40,7 @@ public sealed class DeviceQuickControlsViewModel : ObservableObject, IDisposable
     }
 
     public bool IsAudioSupported { get => _isAudioSupported; private set => SetProperty(ref _isAudioSupported, value); }
+    public bool IsDraggingVolume { get => _isDraggingVolume; set => SetProperty(ref _isDraggingVolume, value); }
     public int MasterVolume
     {
         get => _masterVolume;
@@ -90,7 +92,9 @@ public sealed class DeviceQuickControlsViewModel : ObservableObject, IDisposable
 
     public void RefreshOnDemand()
     {
-        _initialized = false;
+        var wasDraggingVolume = _isDraggingVolume;
+        if (!wasDraggingVolume)
+            _initialized = false;
         try
         {
             var brightness = _service.GetScreenBrightness();
@@ -102,7 +106,9 @@ public sealed class DeviceQuickControlsViewModel : ObservableObject, IDisposable
             IsAudioSupported = audio.HasValue;
             if (audio is { } a)
             {
-                SetProperty(ref _masterVolume, a.VolumePercent, nameof(MasterVolume));
+                // Never overwrite the volume slider mid-drag.
+                if (!wasDraggingVolume && !_isDraggingVolume)
+                    SetProperty(ref _masterVolume, a.VolumePercent, nameof(MasterVolume));
                 SetProperty(ref _isMuted, a.IsMuted, nameof(IsMuted));
                 OnPropertyChanged(nameof(MuteButtonLabel));
             }
