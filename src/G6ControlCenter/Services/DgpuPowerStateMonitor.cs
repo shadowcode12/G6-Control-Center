@@ -29,6 +29,7 @@ public enum GpuUiState
 public interface IDgpuPowerStateMonitor
 {
     DgpuPowerState QueryPowerState();
+    void InvalidateCache() { }
 }
 
 /// <summary>
@@ -48,6 +49,7 @@ public sealed class CfgMgr32DgpuPowerStateMonitor : IDgpuPowerStateMonitor
     private const uint CmGetIdListFilterClass = 0x00000200;
     private const uint CmGetIdListFilterPresent = 0x00000100;
     private const uint DevPropTypeBinary = 3;
+    private const uint DnStarted = 0x00000008;
     private const int PowerDeviceD0 = 1;
     private const int PowerDeviceD3 = 4;
 
@@ -97,6 +99,22 @@ public sealed class CfgMgr32DgpuPowerStateMonitor : IDgpuPowerStateMonitor
         }
 
         _ = devNodeStatus;
+        return DgpuPowerState.Unknown;
+    }
+
+    public void InvalidateCache() => _cachedNvidiaDevInst = null;
+
+    public static DgpuPowerState FallbackFromStartedStatus(
+        uint devNodeStatus,
+        uint problemNumber,
+        DgpuPowerState parsedPowerData)
+    {
+        if (parsedPowerData is DgpuPowerState.AwakeD0 or DgpuPowerState.AsleepD3)
+            return parsedPowerData;
+
+        if ((devNodeStatus & DnStarted) != 0 && !IsHardwareGatedProblem(problemNumber))
+            return DgpuPowerState.AwakeD0;
+
         return DgpuPowerState.Unknown;
     }
 
@@ -169,11 +187,13 @@ public sealed class CfgMgr32DgpuPowerStateMonitor : IDgpuPowerStateMonitor
                 0);
             if (rc != CrSuccess || propType != DevPropTypeBinary)
             {
-                _cachedNvidiaDevInst = null;
-                return DgpuPowerState.Unknown;
+                if (rc != CrSuccess)
+                    _cachedNvidiaDevInst = null;
+                return FallbackFromStartedStatus(devStatus, problemNumber, DgpuPowerState.Unknown);
             }
 
-            return ParseDevicePowerState(buffer.AsSpan(0, (int)Math.Min(propSize, (uint)buffer.Length)));
+            var parsed = ParseDevicePowerState(buffer.AsSpan(0, (int)Math.Min(propSize, (uint)buffer.Length)));
+            return FallbackFromStartedStatus(devStatus, problemNumber, parsed);
         }
         catch (DllNotFoundException) { return DgpuPowerState.Unknown; }
         catch (EntryPointNotFoundException) { return DgpuPowerState.Unknown; }

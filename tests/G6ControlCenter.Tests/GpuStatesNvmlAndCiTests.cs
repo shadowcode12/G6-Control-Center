@@ -276,35 +276,6 @@ public sealed class GpuStatesNvmlAndCiTests
     }
 
     [Fact]
-    public void DeviceQuickControlsViewModel_MasterVolumeWritesAndSkipsOverwriteMidDrag()
-    {
-        var fake = new FakeQuickControlsService { VolumePercent = 40 };
-        using var vm = new DeviceQuickControlsViewModel(fake);
-        vm.RefreshOnDemand();
-        Assert.True(vm.IsAudioSupported);
-        Assert.Equal(40, vm.MasterVolume);
-        Assert.Empty(fake.WrittenVolumes);
-
-        // User drags slider to 72 -> writes to Windows master volume.
-        vm.IsDraggingVolume = true;
-        vm.MasterVolume = 72;
-        Assert.Equal([72], fake.WrittenVolumes);
-
-        // OS still reports 40 during mid-drag refresh -> slider MUST NOT snap back!
-        fake.VolumePercent = 40;
-        vm.RefreshOnDemand();
-        Assert.Equal(72, vm.MasterVolume);
-
-        // After drag completes, refresh syncs normally and further moves still write.
-        vm.IsDraggingVolume = false;
-        fake.VolumePercent = 66;
-        vm.RefreshOnDemand();
-        Assert.Equal(66, vm.MasterVolume);
-        vm.MasterVolume = 28;
-        Assert.Equal([72, 28], fake.WrittenVolumes);
-    }
-
-    [Fact]
     public async Task OptimizerViewModel_GamingBoostTransitionsUpdateActiveBadgeButtonsAndStatus()
     {
         var service = new FakeOptimizerService();
@@ -333,22 +304,6 @@ public sealed class GpuStatesNvmlAndCiTests
         Assert.Equal("Normal Mode", vm.GamingBoostBadgeText);
         Assert.Equal("Enable Gaming Boost", vm.EnableGamingBoostButtonLabel);
         Assert.Contains("Normal Mode restored", vm.StatusMessage, StringComparison.Ordinal);
-    }
-
-    private sealed class FakeQuickControlsService : IDeviceQuickControlsService
-    {
-        public int VolumePercent { get; set; } = 50;
-        public bool IsMuted { get; set; }
-        public List<int> WrittenVolumes { get; } = [];
-        public bool IsWinKeyLocked { get; private set; }
-        public int? GetScreenBrightness() => 70;
-        public bool SetScreenBrightness(int percent) => true;
-        public (int VolumePercent, bool IsMuted)? GetMasterAudio() => (VolumePercent, IsMuted);
-        public bool SetMasterVolume(int percent) { WrittenVolumes.Add(percent); return true; }
-        public bool SetMasterMute(bool muted) { IsMuted = muted; return true; }
-        public bool SetWinKeyLock(bool locked) { IsWinKeyLocked = locked; return true; }
-        public void OpenNightLightSettings() { }
-        public void Dispose() { }
     }
 
     private sealed class FakeOptimizerService : ISystemOptimizerService

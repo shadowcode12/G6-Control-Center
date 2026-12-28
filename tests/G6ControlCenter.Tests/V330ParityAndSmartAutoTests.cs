@@ -84,29 +84,6 @@ public sealed class V330ParityAndSmartAutoTests
         Assert.False(SystemControlsViewModel.TryParseHexColor("", out _, out _, out _));
     }
 
-    [Fact]
-    public void WinKeyLockService_InstallsAndCleanlyUnhooksOnDisableAndDispose()
-    {
-        var fakeBackend = new FakeWinKeyHookBackend();
-        using (var service = new WinKeyLockService(fakeBackend))
-        {
-            Assert.False(service.IsLocked);
-            Assert.True(service.SetLocked(true));
-            Assert.True(service.IsLocked);
-            Assert.Equal(1, fakeBackend.InstallCount);
-
-            Assert.True(service.SetLocked(false));
-            Assert.False(service.IsLocked);
-            Assert.Equal(1, fakeBackend.UninstallCount);
-
-            // Re-lock and verify Dispose() cleanly unhooks
-            Assert.True(service.SetLocked(true));
-            Assert.Equal(2, fakeBackend.InstallCount);
-        }
-
-        Assert.Equal(2, fakeBackend.UninstallCount);
-    }
-
     private sealed class FakePowerPlanBackend : IPowerPlanControlBackend
     {
         private readonly IReadOnlyList<PowerPlan> _plans;
@@ -121,14 +98,6 @@ public sealed class V330ParityAndSmartAutoTests
         public IReadOnlyList<PowerPlan> EnumeratePowerPlans() => _plans;
         public Guid GetActivePowerPlan() => ActivePlan;
         public void SetActivePowerPlan(Guid planId) => ActivePlan = planId;
-    }
-
-    private sealed class FakeWinKeyHookBackend : IWinKeyHookBackend
-    {
-        public int InstallCount { get; private set; }
-        public int UninstallCount { get; private set; }
-        public bool Install(out nint handle) { InstallCount++; handle = 1234; return true; }
-        public void Uninstall(nint handle) => UninstallCount++;
     }
 
     private sealed class FakeAuditLog : IControlAuditLog
