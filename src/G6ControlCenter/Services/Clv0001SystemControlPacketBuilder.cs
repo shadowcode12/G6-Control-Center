@@ -10,6 +10,7 @@ public static class Clv0001SystemControlPacketBuilder
     public const byte ReadBatteryModeSubCommand = 0x15;
     public const byte SetBatteryModeSubCommand = 0x16;
     public const byte SetFlexiChargerSubCommand = 0x1F;
+    public const byte SetDgpuPowerSubCommand = 0x22;
     public const byte ReadPowerModeSubCommand = 0x36;
     public const byte SetPowerModeSubCommand = 0x37;
     public const byte SetCpuPowerLimitsSubCommand = 0x44;
@@ -32,6 +33,7 @@ public static class Clv0001SystemControlPacketBuilder
     [
         SetBatteryModeSubCommand,
         SetFlexiChargerSubCommand,
+        SetDgpuPowerSubCommand,
         SetPowerModeSubCommand,
         SetCpuPowerLimitsSubCommand
     ];
@@ -91,6 +93,9 @@ public static class Clv0001SystemControlPacketBuilder
         return BuildWriteSystemCommandInput(SetFlexiChargerSubCommand, [mode, startPct, stopPct]);
     }
 
+    public static byte[] BuildSetDgpuPowerInput(bool enabled) =>
+        BuildWriteSystemCommandInput(SetDgpuPowerSubCommand, [enabled ? (byte)1 : (byte)0]);
+
     public static byte[] BuildSetPowerModeInput(byte mode) =>
         BuildWriteSystemCommandInput(SetPowerModeSubCommand, [mode]);
 
@@ -115,6 +120,7 @@ public static class Clv0001SystemControlPacketBuilder
         {
             SetBatteryModeSubCommand => 1,
             SetFlexiChargerSubCommand => 3,
+            SetDgpuPowerSubCommand => 1,
             SetPowerModeSubCommand => 1,
             SetCpuPowerLimitsSubCommand => 12,
             _ => throw new InvalidOperationException($"Unsupported write subcommand 0x{subCommand:X2}.")
@@ -127,6 +133,9 @@ public static class Clv0001SystemControlPacketBuilder
 
         if (subCommand == SetBatteryModeSubCommand && arguments[0] > 3)
             throw new ArgumentOutOfRangeException(nameof(arguments), "Battery charge mode byte must be between 0 and 3.");
+
+        if (subCommand == SetDgpuPowerSubCommand && arguments[0] > 1)
+            throw new ArgumentOutOfRangeException(nameof(arguments), "dGPU power state byte must be 0 (OFF) or 1 (ON).");
 
         if (subCommand == SetFlexiChargerSubCommand &&
             !ValidateBatteryThresholds(arguments[1], arguments[2], out var error))
@@ -219,6 +228,9 @@ public static class Clv0001SystemControlPacketBuilder
             SetFlexiChargerSubCommand =>
                 ValidateBatteryThresholds(payload[2], payload[3], out _) &&
                 payload[4..].IndexOfAnyExcept((byte)0) < 0,
+            SetDgpuPowerSubCommand =>
+                payload[1] <= 1 &&
+                payload[2..].IndexOfAnyExcept((byte)0) < 0,
             SetPowerModeSubCommand =>
                 payload[2..].IndexOfAnyExcept((byte)0) < 0,
             SetCpuPowerLimitsSubCommand =>

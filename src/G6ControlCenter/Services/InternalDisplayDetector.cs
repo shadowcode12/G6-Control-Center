@@ -17,6 +17,53 @@ public static class InternalDisplayDetector
     public static bool IsInternalOutputTechnology(uint outputTechnology) =>
         outputTechnology is OutputTechInternal or OutputTechDisplayPortEmbedded or OutputTechLvds;
 
+    public static bool HasExternalDisplayInPaths(ReadOnlySpan<uint> outputTechnologies)
+    {
+        if (outputTechnologies.Length > 1)
+            return true;
+
+        for (var i = 0; i < outputTechnologies.Length; i++)
+        {
+            if (!IsInternalOutputTechnology(outputTechnologies[i]))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Returns true if any external (non-internal) display is active or multiple displays are connected.
+    /// On the G6 KF, HDMI is wired directly to the RTX 4060, so switching to Eco (iGPU-Only) must be blocked.
+    /// </summary>
+    public static bool HasExternalDisplayConnected()
+    {
+        try
+        {
+            var rc = GetDisplayConfigBufferSizes(QdcOnlyActivePaths, out var pathCount, out var modeCount);
+            if (rc != 0 || pathCount == 0)
+                return false;
+
+            var paths = new DISPLAYCONFIG_PATH_INFO[pathCount];
+            var modes = new DISPLAYCONFIG_MODE_INFO[modeCount];
+            rc = QueryDisplayConfig(QdcOnlyActivePaths, ref pathCount, paths, ref modeCount, modes, nint.Zero);
+            if (rc != 0 || pathCount == 0)
+                return false;
+
+            if (pathCount > 1)
+                return true;
+
+            for (var i = 0; i < pathCount; i++)
+            {
+                if (!IsInternalOutputTechnology(paths[i].targetInfo.outputTechnology))
+                    return true;
+            }
+
+            return false;
+        }
+        catch (DllNotFoundException) { return false; }
+        catch (EntryPointNotFoundException) { return false; }
+    }
+
     public static bool IsPrimaryInternalPanel()
     {
         try

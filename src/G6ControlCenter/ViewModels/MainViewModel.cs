@@ -20,6 +20,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly SystemMetricsService _metrics = new();
     private readonly NvidiaSmiService _nvidia = new();
     private readonly NvmlTelemetryService _nvmlTelemetry = new();
+    private readonly IgpuTelemetryService _igpuTelemetry = new();
     private readonly CpuPerformanceClockService _cpuClock = new();
     private readonly InsydeBridgeDiscoveryService _bridgeDiscovery = new();
     private readonly Clv0001ReadOnlyTelemetryProvider _clv0001Telemetry = new();
@@ -31,7 +32,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly SmartAutoEngineState _smartAutoState = new();
     private readonly SemaphoreSlim _hardwareWriteGate = new(1, 1);
     private readonly SmartAutoApplyQueue _smartAutoApplyQueue;
-    private readonly IDgpuPowerStateMonitor _dgpuPowerMonitor = new CfgMgr32DgpuPowerStateMonitor();
+    private readonly IDgpuPowerStateMonitor _dgpuPowerMonitor;
+    private readonly IDgpuPowerControlService _dgpuPowerControlService;
+    private readonly Func<bool> _isElevatedCheck;
+    private readonly Func<CancellationToken, Task> _refreshGpuTelemetryOnceAsync;
+    private bool _isDgpuToggling;
+    private string _dgpuToggleStatus = "dGPU toggle ready";
+    private bool _dgpuToggleRequiresElevation;
     private DgpuPowerState _lastDgpuPowerState = DgpuPowerState.Unknown;
     private bool _isDgpuAsleep;
     private double? _lastGpuLoadPercent;
@@ -64,7 +71,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public SystemControlsViewModel SystemControls { get; }
     public GpuTuningViewModel GpuTuning { get; }
     public OptimizerViewModel Optimizer { get; }
-    public DeviceQuickControlsViewModel QuickControls { get; } = new();
     private readonly FanRpmDebouncer _cpuFanDebouncer = new();
     private readonly FanRpmDebouncer _gpuFanDebouncer = new();
     private string _cpuPowerDetail = "Not exposed in user-mode (zero Ring-0 drivers)";
@@ -258,6 +264,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string _gpuEcTemperatureValue = "N/A";
     private string _gpuHotSpotTemperatureValue = "N/A";
     private string _gpuMemoryJunctionTemperatureValue = "N/A";
+    private string _intelGpuStatusValue = "N/A";
     private string _intelGpuCoreClockValue = "N/A";
     private string _intelGpu3dLoadValue = "N/A";
     private string _intelGpuDecodeLoadValue = "N/A";
@@ -422,13 +429,36 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
     }
 
+    internal sealed record DgpuPowerDependencies(
+        IDgpuPowerStateMonitor? DgpuPowerMonitor = null,
+        IDgpuPowerControlService? DgpuPowerControlService = null,
+        INvpcfDeviceController? NvpcfController = null,
+        Func<bool>? IsElevated = null,
+        Action? ShutdownNvml = null,
+        Func<bool>? ProbeLiveNvml = null,
+        Func<CancellationToken, Task>? RefreshGpuTelemetryAsync = null,
+        Func<TimeSpan, CancellationToken, Task>? DelayAsync = null,
+        IControlAuditLog? AuditLog = null);
+
     internal MainViewModel(
         IUserPreferencesService preferencesService,
         IFanPresetService presetService,
-        IWindowsPowerOverlayService? powerOverlayService)
+        IWindowsPowerOverlayService? powerOverlayService,
+        DgpuPowerDependencies? dgpuDeps = null)
     {
         _preferencesService = preferencesService ?? throw new ArgumentNullException(nameof(preferencesService));
-        _controlAuditLog = new FileControlAuditLog();
+        _controlAuditLog = dgpuDeps?.AuditLog ?? new FileControlAuditLog();
+        _dgpuPowerMonitor = dgpuDeps?.DgpuPowerMonitor ?? new CfgMgr32DgpuPowerStateMonitor();
+        _isElevatedCheck = dgpuDeps?.IsElevated ?? IsProcessElevated;
+        _refreshGpuTelemetryOnceAsync = dgpuDeps?.RefreshGpuTelemetryAsync ?? RefreshGpuTelemetryOnceAsync;
+        _dgpuPowerControlService = dgpuDeps?.DgpuPowerControlService ?? new Clv0001DgpuPowerControlService(
+            _clv0001Telemetry,
+            dgpuDeps?.NvpcfController ?? new CfgMgr32NvpcfDeviceController(),
+            _dgpuPowerMonitor,
+            dgpuDeps?.ShutdownNvml ?? _nvmlTelemetry.Shutdown,
+            _controlAuditLog,
+            dgpuDeps?.ProbeLiveNvml ?? (() => _nvmlTelemetry.TryRead(out var snap, out _) && snap.IsAvailable),
+            dgpuDeps?.DelayAsync);
         _startupProfile = new StartupProfileService(auditLog: _controlAuditLog);
         _powerOverlayService = powerOverlayService ?? new WindowsPowerOverlayService(auditLog: _controlAuditLog);
         _smartAutoConfigService = new JsonSmartAutoConfigService(auditLog: _controlAuditLog);
@@ -558,7 +588,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         AddEditingProcessCommand = new RelayCommand(_ => AddCustomEditingProcess(), _ => true);
         RemoveEditingProcessCommand = new RelayCommand(p => { if (p is string s) RemoveCustomEditingProcess(s); }, _ => true);
         ToggleSmartAutoCommand = new RelayCommand(_ => SmartAutoEnabled = !SmartAutoEnabled, _ => true);
-        QuickCleanRamCommand = new RelayCommand(_ => _ = QuickCleanRamAsync(), _ => true);
+        TurnDgpuOnCommand = new RelayCommand(_ => _ = SetDgpuEnabledAsync(true), _ => CanToggleDgpu);
+        TurnDgpuOffCommand = new RelayCommand(_ => _ = SetDgpuEnabledAsync(false), _ => CanToggleDgpu);
         BatteryTelemetry.ChargeRateSampled += (value, displayValue) =>
             BatteryPowerRateSparkline.Record(value, displayValue);
         BatteryTelemetry.PropertyChanged += (_, args) =>
@@ -620,7 +651,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand AddEditingProcessCommand { get; }
     public ICommand RemoveEditingProcessCommand { get; }
     public ICommand ToggleSmartAutoCommand { get; }
-    public ICommand QuickCleanRamCommand { get; }
+    public ICommand TurnDgpuOnCommand { get; }
+    public ICommand TurnDgpuOffCommand { get; }
     public ICommand ArmFansAndCpuCommand { get; }
     public bool NeedsSmartAutoArm => SmartAutoEnabled && (!FanControl.IsUnlocked || !CpuPowerUnlocked);
     public bool IsEcoBackgroundMode { get => _isEcoBackgroundMode; private set => SetProperty(ref _isEcoBackgroundMode, value); }
@@ -849,7 +881,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _gpuUiState switch
         {
             GpuUiState.AsleepD3 => "PCI D3 sleep detected via cfgmgr32. NVML polling stays paused until the RTX 4060 wakes.",
-            GpuUiState.HardwareGated => "NVIDIA display adapter is phantom/hardware-gated (OEM Power Saving). Telemetry resumes automatically when re-enabled.",
+            GpuUiState.HardwareGated => "dGPU is powered off / hardware-gated (0W). Telemetry resumes automatically when turned back ON.",
             _ => string.Empty
         };
 
@@ -868,6 +900,125 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(GpuSleepBadgeText));
         OnPropertyChanged(nameof(GpuSleepBannerTitle));
         OnPropertyChanged(nameof(GpuSleepBannerSubtitle));
+        NotifyDgpuToggleStateChanged();
+    }
+
+    public bool IsDgpuPowerOffActive =>
+        _gpuUiState == GpuUiState.HardwareGated ||
+        _lastDgpuPowerState == DgpuPowerState.HardwareGated;
+    public bool IsDgpuPowerOnActive => !IsDgpuPowerOffActive;
+    public bool IsDgpuToggling
+    {
+        get => _isDgpuToggling;
+        private set
+        {
+            if (SetProperty(ref _isDgpuToggling, value))
+                OnPropertyChanged(nameof(CanToggleDgpu));
+        }
+    }
+    public bool CanToggleDgpu => !_isDgpuToggling;
+    public string DgpuToggleStatus { get => _dgpuToggleStatus; private set => SetProperty(ref _dgpuToggleStatus, value); }
+    public bool DgpuToggleRequiresElevation
+    {
+        get => _dgpuToggleRequiresElevation;
+        private set
+        {
+            if (SetProperty(ref _dgpuToggleRequiresElevation, value))
+                OnPropertyChanged(nameof(DgpuToggleAdminHintVisibility));
+        }
+    }
+    public Visibility DgpuToggleAdminHintVisibility => DgpuToggleRequiresElevation ? Visibility.Visible : Visibility.Collapsed;
+
+    private void NotifyDgpuToggleStateChanged()
+    {
+        OnPropertyChanged(nameof(IsDgpuPowerOffActive));
+        OnPropertyChanged(nameof(IsDgpuPowerOnActive));
+        OnPropertyChanged(nameof(CanToggleDgpu));
+    }
+
+    private async Task RefreshGpuTelemetryOnceAsync(CancellationToken cancellationToken)
+    {
+        var dState = _dgpuPowerMonitor.QueryPowerState();
+        if (dState == DgpuPowerState.HardwareGated)
+        {
+            ApplyDgpuHardwareGatedSnapshot();
+            return;
+        }
+
+        if (dState == DgpuPowerState.AsleepD3)
+        {
+            ApplyDgpuAsleepSnapshot();
+            return;
+        }
+
+        if (!_nvmlTelemetry.TryRead(out var snapshot, out var shouldFallbackToSmi) && shouldFallbackToSmi)
+            snapshot = await _nvidia.ReadAsync(cancellationToken);
+
+        ApplyGpuSnapshot(snapshot, dState);
+    }
+
+    public async Task<bool> SetDgpuEnabledAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        var targetLabel = enabled ? "dGPU ON" : "dGPU OFF";
+        var previousLabel = IsDgpuPowerOffActive ? "dGPU OFF" : "dGPU ON";
+
+        // Elevation only: frictionless 1-click toggle decoupled from HDMI and session unlock locks.
+        if (!_isElevatedCheck())
+        {
+            DgpuToggleRequiresElevation = true;
+            DgpuToggleStatus = "Administrator privileges required to toggle dGPU. Use Relaunch as Admin.";
+            _controlAuditLog.Write(new ControlAuditEntry(
+                DateTimeOffset.UtcNow, "dGPU Toggle", ControlAction.Failed, previousLabel, targetLabel, DgpuToggleStatus));
+            return false;
+        }
+
+        DgpuToggleRequiresElevation = false;
+        IsDgpuToggling = true;
+
+        var gateAcquired = false;
+        try
+        {
+            await _hardwareWriteGate.WaitAsync(cancellationToken);
+            gateAcquired = true;
+
+            if (!enabled)
+            {
+                // Pause Smart Auto so it never fights the user's explicit dGPU OFF choice.
+                PauseSmartAutoForManualOverride();
+                DgpuToggleStatus = Clv0001DgpuPowerControlService.StatusTurningOff;
+
+                var result = await _dgpuPowerControlService.SetDgpuEnabledAsync(false, cancellationToken);
+                if (result.VerifiedTargetState || result.ObservedPowerState == DgpuPowerState.HardwareGated)
+                    ApplyDgpuHardwareGatedSnapshot();
+                else if (result.ObservedPowerState == DgpuPowerState.AsleepD3)
+                    ApplyDgpuAsleepSnapshot();
+
+                DgpuToggleStatus = result.Message;
+                NotifyDgpuToggleStateChanged();
+                return result.Succeeded;
+            }
+            else
+            {
+                DgpuToggleStatus = Clv0001DgpuPowerControlService.StatusTurningOn;
+
+                var result = await _dgpuPowerControlService.SetDgpuEnabledAsync(true, cancellationToken);
+                if (result.Succeeded)
+                    await _refreshGpuTelemetryOnceAsync(cancellationToken);
+
+                // Never leave status stuck on "waiting for RTX 4060..." if live NVML telemetry is already flowing.
+                DgpuToggleStatus = !result.VerifiedTargetState && _isNvidiaAvailable
+                    ? Clv0001DgpuPowerControlService.StatusOnVerified
+                    : result.Message;
+                NotifyDgpuToggleStateChanged();
+                return result.Succeeded;
+            }
+        }
+        finally
+        {
+            if (gateAcquired)
+                _hardwareWriteGate.Release();
+            IsDgpuToggling = false;
+        }
     }
 
     public string ActiveCpuModeChip => $"{SystemControls.CpuTurboBoostLabel} · {SystemControls.CpuPowerDiagnosticSummary}";
@@ -904,18 +1055,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(NeedsSmartAutoArm));
     }
 
-    private async Task QuickCleanRamAsync()
-    {
-        if (!OptimizerUnlocked)
-        {
-            MasterProfileStatus = "Unlock Optimizer (Ctrl+7) or use Quick Arm before cleaning RAM.";
-            return;
-        }
-
-        var result = await Optimizer.CleanRamAsync();
-        if (result is not null)
-            MasterProfileStatus = result.Message;
-    }
     public string SmartAutoConfigPath => _smartAutoConfigService.ConfigPath;
     public bool AutoSwitchRefreshOnPowerChange
     {
@@ -1045,6 +1184,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string GpuEcTemperatureValue { get => _gpuEcTemperatureValue; private set => SetProperty(ref _gpuEcTemperatureValue, value); }
     public string GpuHotSpotTemperatureValue { get => _gpuHotSpotTemperatureValue; private set => SetProperty(ref _gpuHotSpotTemperatureValue, value); }
     public string GpuMemoryJunctionTemperatureValue { get => _gpuMemoryJunctionTemperatureValue; private set => SetProperty(ref _gpuMemoryJunctionTemperatureValue, value); }
+    public string IntelGpuStatusValue { get => _intelGpuStatusValue; private set => SetProperty(ref _intelGpuStatusValue, value); }
     public string IntelGpuCoreClockValue { get => _intelGpuCoreClockValue; private set => SetProperty(ref _intelGpuCoreClockValue, value); }
     public string IntelGpu3dLoadValue { get => _intelGpu3dLoadValue; private set => SetProperty(ref _intelGpu3dLoadValue, value); }
     public string IntelGpuDecodeLoadValue { get => _intelGpuDecodeLoadValue; private set => SetProperty(ref _intelGpuDecodeLoadValue, value); }
@@ -1150,7 +1290,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _ = PollClv0001TelemetryAsync(_clv0001PollingCts.Token);
         _ = InitializeFanAndRestoreAsync();
         _ = SystemControls.InitializeAsync();
-        QuickControls.RefreshOnDemand();
     }
 
     public void Stop()
@@ -1237,6 +1376,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 // Always check cfgmgr32 power state on BOTH AC and DC so polling never wakes a sleeping/gated RTX 4060.
                 dState = _dgpuPowerMonitor.QueryPowerState();
+                var igpuSnapshot = _igpuTelemetry.ReadSnapshot(isDgpuHardwareGated: dState == DgpuPowerState.HardwareGated);
+                await _dispatcher.InvokeAsync(() => ApplyIgpuSnapshot(igpuSnapshot));
+
                 var matchedGameRunning = isOnBattery && IsMatchedGamingProcessRunning();
 
                 if (dState == DgpuPowerState.HardwareGated)
@@ -1562,9 +1704,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             await Optimizer.RestoreNormalModeAsync();
             applied.Add("Normal Mode");
         }
-
-        if (QuickControls.AutoLockWinKeyInGaming)
-            QuickControls.IsWinKeyLocked = profile == MasterProfileKind.Gaming;
 
         OsControls.SyncSelectedPowerPlanToActive();
 
@@ -1972,6 +2111,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         UpdateCapabilities();
     }
 
+    internal void ApplyIgpuSnapshot(IgpuSnapshot snapshot)
+    {
+        IntelGpuStatusValue = snapshot.Status;
+        IntelGpu3dLoadValue = TelemetryFormatter.FormatMetric(snapshot.Engine3dPercent, "0", "%");
+        IntelGpuDecodeLoadValue = TelemetryFormatter.FormatMetric(snapshot.VideoDecodePercent, "0", "%");
+        IntelGpuSharedMemoryValue = IgpuTelemetryService.FormatSharedMemory(snapshot.SharedMemoryUsedGiB, snapshot.SharedMemoryTotalGiB);
+    }
+
     internal void ApplyDgpuHardwareGatedSnapshot()
     {
         _lastDgpuPowerState = DgpuPowerState.HardwareGated;
@@ -1996,21 +2143,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         GpuUsage = 0;
         GpuMemoryUsage = 0;
         GpuTemperaturePercent = 0;
-        GpuUsageDetail = "NVIDIA display node phantom / hardware-gated (OEM Power Saving)";
+        GpuUsageDetail = "NVIDIA display node phantom / hardware-gated (dGPU OFF)";
         GpuTemperatureDetail = "iGPU-only mode · zero dGPU power draw";
+        IntelGpuStatusValue = IgpuTelemetryService.ResolveStatusLabel(isAvailable: true, isDgpuHardwareGated: true);
         NotifyGpuUiStateChanged();
         GpuTuning.NotifyAvailabilityOrLockChanged();
         UpdateGpuEcTemperature();
         UpdateCapabilities();
     }
 
-    private void ApplyGpuSnapshot(GpuSnapshot snapshot, DgpuPowerState dState = DgpuPowerState.Unknown)
+    internal void ApplyGpuSnapshot(GpuSnapshot snapshot, DgpuPowerState dState = DgpuPowerState.Unknown)
     {
-        _lastDgpuPowerState = dState;
-        _isDgpuAsleep = dState is DgpuPowerState.AsleepD3 or DgpuPowerState.HardwareGated;
+        var effectiveState = snapshot.IsAvailable && dState == DgpuPowerState.HardwareGated
+            ? DgpuPowerState.AwakeD0
+            : dState;
+        _lastDgpuPowerState = effectiveState;
+        _isDgpuAsleep = effectiveState is DgpuPowerState.AsleepD3 or DgpuPowerState.HardwareGated;
         _gpuUiState = snapshot.IsAvailable
             ? GpuUiState.Active
-            : dState switch
+            : effectiveState switch
             {
                 DgpuPowerState.HardwareGated => GpuUiState.HardwareGated,
                 DgpuPowerState.AsleepD3 => GpuUiState.AsleepD3,
@@ -2021,6 +2172,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _isNvidiaAvailable = snapshot.IsAvailable;
         if (prevAvailable != _isNvidiaAvailable)
             OnPropertyChanged(nameof(IsNvidiaAvailable));
+        if (snapshot.IsAvailable &&
+            string.Equals(DgpuToggleStatus, Clv0001DgpuPowerControlService.StatusOnPending, StringComparison.Ordinal))
+        {
+            DgpuToggleStatus = Clv0001DgpuPowerControlService.StatusOnVerified;
+        }
+        if (snapshot.IsAvailable && IntelGpuStatusValue == "Primary (iGPU-Only)")
+            IntelGpuStatusValue = "Active";
         NotifyGpuUiStateChanged();
         GpuTuning.NotifyAvailabilityOrLockChanged();
         UpdateGpuEcTemperature();
@@ -2388,7 +2546,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         SystemControls.Dispose();
         GpuTuning.Dispose();
         Optimizer.Dispose();
-        QuickControls.Dispose();
         OsControls.Dispose();
         _gpuPollingCts?.Dispose();
         _gpuPollingCts = null;
@@ -2396,6 +2553,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _clv0001PollingCts = null;
         _clv0001Telemetry.Dispose();
         _nvmlTelemetry.Dispose();
+        _igpuTelemetry.Dispose();
         _smartAutoApplyQueue.Dispose();
         _hardwareWriteGate.Dispose();
         _foregroundMonitor.Dispose();

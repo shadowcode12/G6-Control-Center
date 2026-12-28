@@ -969,8 +969,9 @@
                                         <TextBlock Text="{Binding GpuDashboardChipText}" FontSize="8.5" FontWeight="Bold" Foreground="#94A3B8" />
                                     </Border>
                                     <TextBlock Text="Intel UHD" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                                    <TextBlock Text="{Binding IntelGpuCoreClockValue}" FontSize="13" Foreground="#06B6D4" HorizontalAlignment="Center" Margin="0,6,0,2" Typography.NumeralAlignment="Tabular" />
-                                    <TextBlock Text="{Binding IntelGpuSharedMemoryValue, StringFormat=Shared VRAM: {0}}" FontSize="9.5" Foreground="#8B9BB0" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                    <TextBlock Text="{Binding IntelGpuStatusValue}" FontSize="11" Foreground="#06B6D4" HorizontalAlignment="Center" Margin="0,5,0,2" />
+                                    <TextBlock Text="{Binding IntelGpu3dLoadValue, StringFormat=3D Load: {0}}" FontSize="9.5" Foreground="#CBD5E1" HorizontalAlignment="Center" Margin="0,2,0,0" Typography.NumeralAlignment="Tabular" />
+                                    <TextBlock Text="{Binding IntelGpuSharedMemoryValue, StringFormat=Shared RAM: {0}}" FontSize="9.5" Foreground="#8B9BB0" HorizontalAlignment="Center" Margin="0,3,0,0" />
                                     <TextBlock Text="{Binding GpuSleepBadgeText}" FontSize="8.5" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,8,0,0" />
                                 </StackPanel>
                                 <StackPanel Style="{StaticResource DgpuPausedOnBatteryCardVisibility}" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -1029,7 +1030,6 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <!-- 60/165 Hz Segmented Pill -->
                             <Border Grid.Column="0" Background="#0B0F14" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="8" Padding="3" Margin="0,0,14,0">
@@ -1078,70 +1078,89 @@
                             <!-- Keyboard Quick Chip -->
                             <Button Grid.Column="2" Style="{StaticResource DiagnosticActionButton}"
                                     Command="{Binding NavigateWorkspaceCommand}" CommandParameter="{x:Static ui:Workspace.Keyboard}"
-                                    Padding="12,6" Margin="0,0,10,0" VerticalAlignment="Center">
+                                    Padding="12,6" VerticalAlignment="Center">
                                 <StackPanel Orientation="Horizontal">
                                     <Ellipse Width="7" Height="7" Fill="{Binding KeyboardQuickDotHex}" Margin="0,0,7,0" VerticalAlignment="Center" />
                                     <TextBlock Text="{Binding KeyboardQuickSummary}" FontSize="10" />
                                 </StackPanel>
                             </Button>
-                            <!-- 1-Click Clean RAM Shortcut -->
-                            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding Optimizer.LastRamCleanSummary}"
-                                           Visibility="{Binding Optimizer.RamCleanBannerVisibility}"
-                                           FontSize="9.5" Foreground="#34D399" VerticalAlignment="Center"
-                                           Margin="0,0,8,0" MaxWidth="220" TextTrimming="CharacterEllipsis"
-                                           ToolTip="{Binding Optimizer.LastRamCleanSummary}" />
-                                <Button Content="Clean RAM" Style="{StaticResource DiagnosticActionButton}"
-                                        Command="{Binding QuickCleanRamCommand}"
-                                        ToolTip="{Binding Optimizer.LastRamCleanSummary}"
-                                        Padding="13,6" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            </StackPanel>
                         </Grid>
                     </Border>
 
-                    <!-- 5. Compact Quick Device Controls (Pure Win32/COM, Zero Polling) -->
+                    <!-- 5. Frictionless 1-Click dGPU ON/OFF Toggle (Zero Polling) -->
                     <Border Background="#0F151D" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,10,0,0">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <!-- Screen Brightness -->
-                            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
-                                <TextBlock Text="BRIGHTNESS" FontSize="8.5" FontWeight="Bold" Foreground="#8B9BB0" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                <Slider Style="{StaticResource CurveSlider}" Width="120" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
-                                        IsEnabled="{Binding QuickControls.IsBrightnessSupported}"
-                                        Value="{Binding QuickControls.ScreenBrightness, Mode=TwoWay}" />
-                                <TextBlock Text="{Binding QuickControls.ScreenBrightness, StringFormat={}{0}%}" FontSize="10" VerticalAlignment="Center" Width="32" Typography.NumeralAlignment="Tabular" />
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="dGPU" FontSize="9.5" FontWeight="Bold" Foreground="#8B9BB0" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                <Border Background="#0B0F14" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="8" Padding="2">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="ON"
+                                                Command="{Binding TurnDgpuOnCommand}"
+                                                IsEnabled="{Binding CanToggleDgpu}"
+                                                Padding="16,4" FontSize="9.5" FontWeight="Bold" BorderThickness="1" Cursor="Hand">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                                    <Setter Property="Foreground" Value="#94A3B8" />
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Border>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsDgpuPowerOnActive}" Value="True">
+                                                            <Setter Property="Background" Value="#0E2520" />
+                                                            <Setter Property="BorderBrush" Value="#10B981" />
+                                                            <Setter Property="Foreground" Value="#34D399" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                        <Button Content="OFF"
+                                                Command="{Binding TurnDgpuOffCommand}"
+                                                IsEnabled="{Binding CanToggleDgpu}"
+                                                Padding="16,4" FontSize="9.5" FontWeight="Bold" BorderThickness="1" Cursor="Hand" Margin="2,0,0,0">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                                    <Setter Property="Foreground" Value="#94A3B8" />
+                                                    <Setter Property="Template">
+                                                        <Setter.Value>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                </Border>
+                                                            </ControlTemplate>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsDgpuPowerOffActive}" Value="True">
+                                                            <Setter Property="Background" Value="#132636" />
+                                                            <Setter Property="BorderBrush" Value="#06B6D4" />
+                                                            <Setter Property="Foreground" Value="#22D3EE" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
-                            <!-- Master Volume + Mute -->
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
-                                <Button Content="{Binding QuickControls.MuteButtonLabel}" Style="{StaticResource DiagnosticActionButton}"
-                                        Command="{Binding QuickControls.ToggleMuteCommand}"
-                                        IsEnabled="{Binding QuickControls.IsAudioSupported}" Padding="8,4" FontSize="9.5" Margin="0,0,6,0" />
-                                <Slider Style="{StaticResource CurveSlider}" Width="110" Minimum="0" Maximum="100" TickFrequency="2" IsSnapToTickEnabled="True"
-                                        IsEnabled="{Binding QuickControls.IsAudioSupported}"
-                                        Thumb.DragStarted="MasterVolumeSlider_DragStarted"
-                                        Thumb.DragCompleted="MasterVolumeSlider_DragCompleted"
-                                        LostMouseCapture="MasterVolumeSlider_LostMouseCapture"
-                                        Value="{Binding QuickControls.MasterVolume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                                <TextBlock Text="{Binding QuickControls.MasterVolume, StringFormat={}{0}%}" FontSize="10" VerticalAlignment="Center" Width="32" Typography.NumeralAlignment="Tabular" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                                <TextBlock Text="{Binding DgpuToggleStatus}" FontSize="10" Foreground="#CBD5E1" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Button Content="Relaunch as Admin" Style="{StaticResource DiagnosticActionButton}"
+                                        Click="RelaunchAsAdmin_Click"
+                                        Visibility="{Binding DgpuToggleAdminHintVisibility}"
+                                        Padding="9,3" FontSize="9.5" Margin="10,0,0,0" VerticalAlignment="Center" />
                             </StackPanel>
-                            <!-- Win Key Lock + Gaming Auto -->
-                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
-                                <ToggleButton Content="{Binding QuickControls.WinKeyLockLabel}" Style="{StaticResource FanControlUnlockToggle}"
-                                              IsChecked="{Binding QuickControls.IsWinKeyLocked, Mode=TwoWay}"
-                                              Padding="9,4" FontSize="9.5" Margin="0,0,6,0" />
-                                <CheckBox Content="Gaming" IsChecked="{Binding QuickControls.AutoLockWinKeyInGaming, Mode=TwoWay}"
-                                          Foreground="#94A3B8" FontSize="9.5" VerticalAlignment="Center" ToolTip="Auto-lock Win key in Gaming profile" />
-                            </StackPanel>
-                            <!-- Night Light -->
-                            <Button Grid.Column="3" Content="Night Light" Style="{StaticResource DiagnosticActionButton}"
-                                    Command="{Binding QuickControls.OpenNightLightCommand}"
-                                    Padding="11,5" FontSize="9.5" VerticalAlignment="Center" />
-                        </Grid>
+                        </DockPanel>
                     </Border>
                 </StackPanel>
 
@@ -1310,7 +1329,7 @@
                 </UniformGrid>
 
 
-                <Grid Style="{StaticResource GpuOnlyVisibility}" Margin="0,12,0,14">
+                <Grid Style="{StaticResource GpuOnlyVisibility}" Margin="0,12,0,10">
                     <StackPanel>
                         <TextBlock Text="GRAPHICS PROCESSOR" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
                         <TextBlock Text="{Binding GpuName}" FontSize="22" FontWeight="SemiBold" Margin="0,7,0,3" />
@@ -1318,6 +1337,80 @@
                     <TextBlock Text="{Binding GpuStatus}" HorizontalAlignment="Right" VerticalAlignment="Center"
                                Foreground="{StaticResource MutedBrush}" FontSize="10" TextWrapping="Wrap" MaxWidth="360" />
                 </Grid>
+
+                <!-- Native dGPU ON / OFF Toggle (CLV0001 0x22 + NVPCF) -->
+                <Border Style="{StaticResource GpuOnlyVisibility}" Background="#0F151D" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="12" Padding="14,10" Margin="0,0,0,14">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Left" Text="dGPU" FontSize="10" FontWeight="Bold" Foreground="#8B9BB0" VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <Border DockPanel.Dock="Left" Background="#0B0F14" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="8" Padding="2" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="ON"
+                                        Command="{Binding TurnDgpuOnCommand}"
+                                        IsEnabled="{Binding CanToggleDgpu}"
+                                        Padding="16,5" FontSize="10" FontWeight="Bold" BorderThickness="1" Cursor="Hand">
+                                    <Button.Style>
+                                        <Style TargetType="Button">
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="BorderBrush" Value="Transparent" />
+                                            <Setter Property="Foreground" Value="#94A3B8" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        </Border>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDgpuPowerOnActive}" Value="True">
+                                                    <Setter Property="Background" Value="#0E2520" />
+                                                    <Setter Property="BorderBrush" Value="#10B981" />
+                                                    <Setter Property="Foreground" Value="#34D399" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                                <Button Content="OFF"
+                                        Command="{Binding TurnDgpuOffCommand}"
+                                        IsEnabled="{Binding CanToggleDgpu}"
+                                        Padding="16,5" FontSize="10" FontWeight="Bold" BorderThickness="1" Cursor="Hand" Margin="2,0,0,0">
+                                    <Button.Style>
+                                        <Style TargetType="Button">
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Setter Property="BorderBrush" Value="Transparent" />
+                                            <Setter Property="Foreground" Value="#94A3B8" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        </Border>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDgpuPowerOffActive}" Value="True">
+                                                    <Setter Property="Background" Value="#132636" />
+                                                    <Setter Property="BorderBrush" Value="#06B6D4" />
+                                                    <Setter Property="Foreground" Value="#22D3EE" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                            <TextBlock Text="{Binding DgpuToggleStatus}" FontSize="10" Foreground="#CBD5E1" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <Button Content="Relaunch as Admin" Style="{StaticResource DiagnosticActionButton}"
+                                    Click="RelaunchAsAdmin_Click"
+                                    Visibility="{Binding DgpuToggleAdminHintVisibility}"
+                                    Padding="9,3" FontSize="9.5" Margin="10,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
 
                 <!-- Single Sleek Banner When RTX 4060 Is Sleeping (D3) or Hardware Gated (Zero Power Draw) -->
                 <Border Style="{StaticResource GpuOnlyVisibility}" Margin="0,0,0,14">
@@ -1406,20 +1499,20 @@
                         <TextBlock Text="INTEL UHD GRAPHICS" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" Margin="0,0,0,12" />
                         <UniformGrid Columns="4">
                             <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="CORE CLOCK" FontSize="9" Foreground="{StaticResource MutedBrush}" />
-                                <TextBlock Text="{Binding IntelGpuCoreClockValue}" FontSize="16" Margin="0,5,0,0" />
+                                <TextBlock Text="IGPU STATUS" FontSize="9" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="{Binding IntelGpuStatusValue}" FontSize="16" Margin="0,5,0,0" />
                             </StackPanel>
                             <StackPanel Margin="0,0,12,0">
                                 <TextBlock Text="3D LOAD" FontSize="9" Foreground="{StaticResource MutedBrush}" />
-                                <TextBlock Text="{Binding IntelGpu3dLoadValue}" FontSize="16" Margin="0,5,0,0" />
+                                <TextBlock Text="{Binding IntelGpu3dLoadValue}" FontSize="16" Margin="0,5,0,0" Typography.NumeralAlignment="Tabular" />
                             </StackPanel>
                             <StackPanel Margin="0,0,12,0">
                                 <TextBlock Text="VIDEO DECODE" FontSize="9" Foreground="{StaticResource MutedBrush}" />
-                                <TextBlock Text="{Binding IntelGpuDecodeLoadValue}" FontSize="16" Margin="0,5,0,0" />
+                                <TextBlock Text="{Binding IntelGpuDecodeLoadValue}" FontSize="16" Margin="0,5,0,0" Typography.NumeralAlignment="Tabular" />
                             </StackPanel>
                             <StackPanel>
-                                <TextBlock Text="SHARED VRAM USED" FontSize="9" Foreground="{StaticResource MutedBrush}" />
-                                <TextBlock Text="{Binding IntelGpuSharedMemoryValue}" FontSize="16" Margin="0,5,0,0" />
+                                <TextBlock Text="SHARED RAM USED" FontSize="9" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="{Binding IntelGpuSharedMemoryValue}" FontSize="16" Margin="0,5,0,0" Typography.NumeralAlignment="Tabular" />
                             </StackPanel>
                         </UniformGrid>
                     </StackPanel>
