@@ -556,17 +556,25 @@
             </Style.Triggers>
         </Style>
         <Style x:Key="DgpuOnlineCardVisibility" TargetType="FrameworkElement">
-            <Setter Property="Visibility" Value="Visible" />
+            <Setter Property="Visibility" Value="Collapsed" />
             <Style.Triggers>
-                <DataTrigger Binding="{Binding IsDgpuGated}" Value="True">
-                    <Setter Property="Visibility" Value="Collapsed" />
+                <DataTrigger Binding="{Binding IsDgpuOnlineUi}" Value="True">
+                    <Setter Property="Visibility" Value="Visible" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
         <Style x:Key="DgpuGatedCardVisibility" TargetType="FrameworkElement">
             <Setter Property="Visibility" Value="Collapsed" />
             <Style.Triggers>
-                <DataTrigger Binding="{Binding IsDgpuGated}" Value="True">
+                <DataTrigger Binding="{Binding IsDgpuSleepingOrGated}" Value="True">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="DgpuPausedOnBatteryCardVisibility" TargetType="FrameworkElement">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsDgpuPausedOnBattery}" Value="True">
                     <Setter Property="Visibility" Value="Visible" />
                 </DataTrigger>
             </Style.Triggers>
@@ -958,12 +966,20 @@
                                 </StackPanel>
                                 <StackPanel Style="{StaticResource DgpuGatedCardVisibility}" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <Border Background="#1B2432" CornerRadius="8" Padding="9,3" HorizontalAlignment="Center" Margin="0,0,0,10">
-                                        <TextBlock Text="iGPU Mode · dGPU Gated" FontSize="8.5" FontWeight="Bold" Foreground="#94A3B8" />
+                                        <TextBlock Text="{Binding GpuDashboardChipText}" FontSize="8.5" FontWeight="Bold" Foreground="#94A3B8" />
                                     </Border>
                                     <TextBlock Text="Intel UHD" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" />
                                     <TextBlock Text="{Binding IntelGpuCoreClockValue}" FontSize="13" Foreground="#06B6D4" HorizontalAlignment="Center" Margin="0,6,0,2" Typography.NumeralAlignment="Tabular" />
                                     <TextBlock Text="{Binding IntelGpuSharedMemoryValue, StringFormat=Shared VRAM: {0}}" FontSize="9.5" Foreground="#8B9BB0" HorizontalAlignment="Center" Margin="0,4,0,0" />
-                                    <TextBlock Text="RTX 4060 sleeping (0W)" FontSize="8.5" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,8,0,0" />
+                                    <TextBlock Text="{Binding GpuSleepBadgeText}" FontSize="8.5" Foreground="#64748B" HorizontalAlignment="Center" Margin="0,8,0,0" />
+                                </StackPanel>
+                                <StackPanel Style="{StaticResource DgpuPausedOnBatteryCardVisibility}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Border Background="#2B2212" BorderBrush="#6B4E1B" BorderThickness="1" CornerRadius="8" Padding="9,3" HorizontalAlignment="Center" Margin="0,0,0,10">
+                                        <TextBlock Text="Awake · NVML paused on DC" FontSize="8" FontWeight="Bold" Foreground="#F59E0B" />
+                                    </Border>
+                                    <TextBlock Text="RTX 4060" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="{Binding GpuTemperatureValue}" FontSize="22" FontWeight="SemiBold" Foreground="#FBBF24" HorizontalAlignment="Center" Margin="0,6,0,2" Typography.NumeralAlignment="Tabular" />
+                                    <TextBlock Text="{Binding GpuTemperatureDetail}" FontSize="8.5" Foreground="#8B9BB0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="4,4,4,0" />
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -1069,9 +1085,17 @@
                                 </StackPanel>
                             </Button>
                             <!-- 1-Click Clean RAM Shortcut -->
-                            <Button Grid.Column="3" Content="Clean RAM" Style="{StaticResource DiagnosticActionButton}"
-                                    Command="{Binding QuickCleanRamCommand}"
-                                    Padding="13,6" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Optimizer.LastRamCleanSummary}"
+                                           Visibility="{Binding Optimizer.RamCleanBannerVisibility}"
+                                           FontSize="9.5" Foreground="#34D399" VerticalAlignment="Center"
+                                           Margin="0,0,8,0" MaxWidth="220" TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding Optimizer.LastRamCleanSummary}" />
+                                <Button Content="Clean RAM" Style="{StaticResource DiagnosticActionButton}"
+                                        Command="{Binding QuickCleanRamCommand}"
+                                        ToolTip="{Binding Optimizer.LastRamCleanSummary}"
+                                        Padding="13,6" FontSize="10" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </StackPanel>
                         </Grid>
                     </Border>
 
@@ -1099,7 +1123,10 @@
                                         IsEnabled="{Binding QuickControls.IsAudioSupported}" Padding="8,4" FontSize="9.5" Margin="0,0,6,0" />
                                 <Slider Style="{StaticResource CurveSlider}" Width="110" Minimum="0" Maximum="100" TickFrequency="2" IsSnapToTickEnabled="True"
                                         IsEnabled="{Binding QuickControls.IsAudioSupported}"
-                                        Value="{Binding QuickControls.MasterVolume, Mode=TwoWay}" />
+                                        Thumb.DragStarted="MasterVolumeSlider_DragStarted"
+                                        Thumb.DragCompleted="MasterVolumeSlider_DragCompleted"
+                                        LostMouseCapture="MasterVolumeSlider_LostMouseCapture"
+                                        Value="{Binding QuickControls.MasterVolume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 <TextBlock Text="{Binding QuickControls.MasterVolume, StringFormat={}{0}%}" FontSize="10" VerticalAlignment="Center" Width="32" Typography.NumeralAlignment="Tabular" />
                             </StackPanel>
                             <!-- Win Key Lock + Gaming Auto -->
@@ -1146,7 +1173,10 @@
                                 <StackPanel>
                                     <DockPanel>
                                         <Border DockPanel.Dock="Right" Style="{StaticResource DgpuGatedCardVisibility}" Background="#1E293B" CornerRadius="5" Padding="6,2">
-                                            <TextBlock Text="dGPU Gated" FontSize="8" FontWeight="Bold" Foreground="#94A3B8" />
+                                            <TextBlock Text="{Binding GpuDashboardChipText}" FontSize="8" FontWeight="Bold" Foreground="#94A3B8" />
+                                        </Border>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource DgpuPausedOnBatteryCardVisibility}" Background="#2B2212" CornerRadius="5" Padding="6,2">
+                                            <TextBlock Text="NVML Paused · DC" FontSize="8" FontWeight="Bold" Foreground="#F59E0B" />
                                         </Border>
                                         <TextBlock Text="GPU UTILIZATION HISTORY" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
                                     </DockPanel>
@@ -1289,19 +1319,32 @@
                                Foreground="{StaticResource MutedBrush}" FontSize="10" TextWrapping="Wrap" MaxWidth="360" />
                 </Grid>
 
-                <!-- Single Sleek Banner When RTX 4060 Is Gated (Zero Power Draw) -->
+                <!-- Single Sleek Banner When RTX 4060 Is Sleeping (D3) or Hardware Gated (Zero Power Draw) -->
                 <Border Style="{StaticResource GpuOnlyVisibility}" Margin="0,0,0,14">
-                    <Border Style="{StaticResource DgpuGatedCardVisibility}" Background="#121821" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="12" Padding="18,14">
-                        <DockPanel>
-                            <Border DockPanel.Dock="Right" Background="#1E293B" CornerRadius="8" Padding="10,4" VerticalAlignment="Center">
-                                <TextBlock Text="0W · iGPU Active" FontSize="9.5" FontWeight="Bold" Foreground="#94A3B8" />
-                            </Border>
-                            <StackPanel>
-                                <TextBlock Text="RTX 4060 Sleeping (dGPU Gated · Zero Power Draw)" FontSize="14" FontWeight="SemiBold" Foreground="#F1F5F9" />
-                                <TextBlock Text="Telemetry cards collapse while on Intel UHD Graphics and expand automatically the moment the RTX 4060 wakes." FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
-                            </StackPanel>
-                        </DockPanel>
-                    </Border>
+                    <StackPanel>
+                        <Border Style="{StaticResource DgpuGatedCardVisibility}" Background="#121821" BorderBrush="#1F2937" BorderThickness="1" CornerRadius="12" Padding="18,14">
+                            <DockPanel>
+                                <Border DockPanel.Dock="Right" Background="#1E293B" CornerRadius="8" Padding="10,4" VerticalAlignment="Center">
+                                    <TextBlock Text="0W · iGPU Active" FontSize="9.5" FontWeight="Bold" Foreground="#94A3B8" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding GpuSleepBannerTitle}" FontSize="14" FontWeight="SemiBold" Foreground="#F1F5F9" />
+                                    <TextBlock Text="{Binding GpuSleepBannerSubtitle}" FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource DgpuPausedOnBatteryCardVisibility}" Background="#1E180F" BorderBrush="#5C441A" BorderThickness="1" CornerRadius="12" Padding="18,14">
+                            <DockPanel>
+                                <Border DockPanel.Dock="Right" Background="#2B2212" CornerRadius="8" Padding="10,4" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding GpuTemperatureValue, StringFormat=EC Temp: {0}}" FontSize="9.5" FontWeight="Bold" Foreground="#F59E0B" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="Awake · NVML paused on DC" FontSize="14" FontWeight="SemiBold" Foreground="#FDE68A" />
+                                    <TextBlock Text="NVML polling is paused while on battery without a matched game to avoid keeping the RTX 4060 boosted. GPU is awake (not in D3 sleep or 0W). Showing CLV0001 EC GPU temperature fallback when available." FontSize="10" Foreground="#CBD5E1" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
                 </Border>
 
                 <Grid Style="{StaticResource GpuOnlyVisibility}">
@@ -2344,18 +2387,72 @@
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,10">
                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button Content="Enable Gaming Boost" Style="{StaticResource DiagnosticActionButton}"
+                                        <Button Content="{Binding Optimizer.EnableGamingBoostButtonLabel}" Style="{StaticResource DiagnosticActionButton}"
                                                 Command="{Binding Optimizer.EnableGamingBoostCommand}"
-                                                IsEnabled="{Binding OptimizerUnlocked}" Padding="13,7" Margin="0,0,8,0" />
+                                                IsEnabled="{Binding Optimizer.CanEnableGamingBoost}" Padding="13,7" Margin="0,0,8,0" />
                                         <Button Content="Restore Normal Mode" Style="{StaticResource DiagnosticActionButton}"
                                                 Command="{Binding Optimizer.RestoreNormalModeCommand}"
                                                 IsEnabled="{Binding Optimizer.CanRestoreNormal}" Padding="13,7" />
                                     </StackPanel>
                                     <StackPanel>
-                                        <TextBlock Text="REVERSIBLE GAMING BOOST MODE" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="REVERSIBLE GAMING BOOST MODE" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                                            <Border CornerRadius="6" Padding="8,2.5" Margin="10,0,0,0" BorderThickness="1" VerticalAlignment="Center">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="#1B2432" />
+                                                        <Setter Property="BorderBrush" Value="#334155" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Optimizer.IsGamingBoostActive}" Value="True">
+                                                                <Setter Property="Background" Value="#0E2520" />
+                                                                <Setter Property="BorderBrush" Value="#10B981" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="{Binding Optimizer.GamingBoostBadgeText}" FontSize="9" FontWeight="Bold">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="#94A3B8" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding Optimizer.IsGamingBoostActive}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#34D399" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Border>
+                                        </StackPanel>
                                         <TextBlock Text="Lowers priority (BelowNormal) of checked non-essential apps &amp; switches Windows Power Plan to High/Ultimate Performance." FontSize="10" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </DockPanel>
+                                <Border CornerRadius="8" Padding="11,8" Margin="0,0,0,10" BorderThickness="1">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="#0D131A" />
+                                            <Setter Property="BorderBrush" Value="#1F2937" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Optimizer.IsGamingBoostActive}" Value="True">
+                                                    <Setter Property="Background" Value="#0E2520" />
+                                                    <Setter Property="BorderBrush" Value="#10B981" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="{Binding Optimizer.StatusMessage}" FontSize="11" FontWeight="SemiBold" TextWrapping="Wrap">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="#CBD5E1" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Optimizer.IsGamingBoostActive}" Value="True">
+                                                        <Setter Property="Foreground" Value="#34D399" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Border>
                                 <DockPanel Margin="0,0,0,12">
                                     <Button DockPanel.Dock="Right" Content="+ Add App (.exe)" Style="{StaticResource DiagnosticActionButton}"
                                             Command="{Binding Optimizer.AddBoostAppCommand}" Padding="12,6" Margin="8,0,0,0" FontSize="10" />

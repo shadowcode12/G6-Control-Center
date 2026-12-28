@@ -127,7 +127,10 @@ public sealed class OptimizerViewModel : ObservableObject, IDisposable
     public RamSummary RamSummary { get => _ramSummary; private set => SetProperty(ref _ramSummary, value); }
     public bool IsUnlocked => _isUnlocked();
     public bool IsGamingBoostActive => _service.IsGamingBoostActive;
+    public bool CanEnableGamingBoost => IsUnlocked && !IsGamingBoostActive;
     public bool CanRestoreNormal => IsUnlocked && IsGamingBoostActive;
+    public string GamingBoostBadgeText => IsGamingBoostActive ? "Gaming Boost: ACTIVE" : "Normal Mode";
+    public string EnableGamingBoostButtonLabel => IsGamingBoostActive ? "Gaming Boost Active" : "Enable Gaming Boost";
     public string StatusMessage { get => _statusMessage; private set => SetProperty(ref _statusMessage, value); }
     public string LastRamCleanMessage { get => _lastRamCleanMessage; private set => SetProperty(ref _lastRamCleanMessage, value); }
     public string LastRamCleanSummary { get => _lastRamCleanSummary; private set => SetProperty(ref _lastRamCleanSummary, value); }
@@ -197,6 +200,7 @@ public sealed class OptimizerViewModel : ObservableObject, IDisposable
     public void NotifyLockStateChanged()
     {
         OnPropertyChanged(nameof(IsUnlocked));
+        OnPropertyChanged(nameof(CanEnableGamingBoost));
         OnPropertyChanged(nameof(CanRestoreNormal));
     }
 
@@ -329,7 +333,10 @@ public sealed class OptimizerViewModel : ObservableObject, IDisposable
     private void NotifyState()
     {
         OnPropertyChanged(nameof(IsGamingBoostActive));
+        OnPropertyChanged(nameof(CanEnableGamingBoost));
         OnPropertyChanged(nameof(CanRestoreNormal));
+        OnPropertyChanged(nameof(GamingBoostBadgeText));
+        OnPropertyChanged(nameof(EnableGamingBoostButtonLabel));
         OnPropertyChanged(nameof(DiagnosticSummary));
     }
 

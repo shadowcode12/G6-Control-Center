@@ -154,8 +154,11 @@ public static class SmartAutoV2Evaluator
             }
         }
 
+        var isGpuOffOrGated = snapshot.IsDgpuAsleep ||
+                              snapshot.DgpuPowerState is DgpuPowerState.AsleepD3 or DgpuPowerState.HardwareGated;
+
         var validGpuLoad = snapshot.IsDgpuActive &&
-                           !snapshot.IsDgpuAsleep &&
+                           !isGpuOffOrGated &&
                            snapshot.IsGpuLoadValid &&
                            snapshot.Gpu3DLoadPercent is double gpuLoadRaw &&
                            double.IsFinite(gpuLoadRaw);
@@ -164,7 +167,7 @@ public static class SmartAutoV2Evaluator
             var clampedGpu = Math.Clamp(snapshot.Gpu3DLoadPercent!.Value, 0, 100);
             state.SmoothedGpuLoad = EmaAlpha * clampedGpu + (1.0 - EmaAlpha) * state.SmoothedGpuLoad;
         }
-        else if (!snapshot.IsDgpuActive || snapshot.IsDgpuAsleep)
+        else if (!snapshot.IsDgpuActive || isGpuOffOrGated)
         {
             state.SmoothedGpuLoad = 0;
         }
@@ -173,14 +176,14 @@ public static class SmartAutoV2Evaluator
         var (shouldSwitchRefresh, targetHz) = EvaluateRefreshRateTransition(snapshot, state, now, config, validGpuLoad);
 
         // Compute independent thermal & cooldown fan floors (applies on BOTH AC and DC!).
-        // GPU Asleep is a valid state: no GPU thermal floor and NOT treated as stale.
+        // GPU Asleep / HardwareGated is a valid state: no GPU thermal floor and NOT treated as stale.
         var (cpuValid, cpuTemp) = ValidateTemperature(snapshot.CpuTempC, snapshot.IsCpuTempValid);
-        var (gpuValid, gpuTemp) = snapshot.IsDgpuAsleep
+        var (gpuValid, gpuTemp) = isGpuOffOrGated
             ? (false, 0.0)
             : ValidateTemperature(snapshot.GpuTempC, snapshot.IsGpuTempValid);
 
         var cpuStale = !cpuValid;
-        var gpuStale = !snapshot.IsDgpuAsleep && !gpuValid;
+        var gpuStale = !isGpuOffOrGated && !gpuValid;
         var sensorsStale = cpuStale || gpuStale;
 
         double? maxValidTemp = (cpuValid, gpuValid) switch
@@ -194,7 +197,7 @@ public static class SmartAutoV2Evaluator
         var thermalFloorFan = EvaluateThermalFloor(
             cpuValid, cpuTemp,
             gpuValid, gpuTemp,
-            snapshot.IsDgpuAsleep,
+            isGpuOffOrGated,
             state, now);
 
         // 3. BatteryPolicy — DC forces Study power tier immediately (thermal fan floor still runs on top!).
