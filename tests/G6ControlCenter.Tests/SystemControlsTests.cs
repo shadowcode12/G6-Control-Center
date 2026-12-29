@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using G6ControlCenter.Models;
 using G6ControlCenter.Services;
+using G6ControlCenter.UI;
 
 namespace G6ControlCenter.Tests;
 
@@ -17,15 +18,25 @@ public sealed class SystemControlsTests
         Assert.Equal(0x15, readBattery[PayloadOffset]);
         Assert.True(Clv0001SystemControlPacketBuilder.IsAllowedReadInput(4, readBattery));
 
+        var readFlexi = Clv0001SystemControlPacketBuilder.BuildReadFlexiChargerInput();
+        AssertHeader(readFlexi);
+        Assert.Equal(0x1E, readFlexi[PayloadOffset]);
+        Assert.True(Clv0001SystemControlPacketBuilder.IsAllowedReadInput(4, readFlexi));
+
         var setBattery = Clv0001SystemControlPacketBuilder.BuildSetBatteryModeInput(2);
         AssertHeader(setBattery);
         Assert.Equal(new byte[] { 0x16, 0x02 }, setBattery[PayloadOffset..(PayloadOffset + 2)]);
         Assert.True(Clv0001SystemControlPacketBuilder.IsAllowedWriteInput(4, setBattery));
 
-        var flexi = Clv0001SystemControlPacketBuilder.BuildSetFlexiChargerInput(2, 75, 80);
-        AssertHeader(flexi);
-        Assert.Equal(new byte[] { 0x1F, 0x02, 75, 80 }, flexi[PayloadOffset..(PayloadOffset + 4)]);
-        Assert.True(Clv0001SystemControlPacketBuilder.IsAllowedWriteInput(4, flexi));
+        var flexiOn = Clv0001SystemControlPacketBuilder.BuildSetFlexiChargerInput(1, 70, 80);
+        AssertHeader(flexiOn);
+        Assert.Equal(new byte[] { 0x1F, 0x01, 70, 80 }, flexiOn[PayloadOffset..(PayloadOffset + 4)]);
+        Assert.True(Clv0001SystemControlPacketBuilder.IsAllowedWriteInput(4, flexiOn));
+
+        var flexiOff = Clv0001SystemControlPacketBuilder.BuildSetFlexiChargerInput(0, 95, 100);
+        AssertHeader(flexiOff);
+        Assert.Equal(new byte[] { 0x1F, 0x00, 95, 100 }, flexiOff[PayloadOffset..(PayloadOffset + 4)]);
+        Assert.True(Clv0001SystemControlPacketBuilder.IsAllowedWriteInput(4, flexiOff));
 
         var readPower = Clv0001SystemControlPacketBuilder.BuildReadPowerModeInput();
         AssertHeader(readPower);
@@ -80,8 +91,26 @@ public sealed class SystemControlsTests
         if (start is >= 0 and <= 255 && stop is >= 0 and <= 255)
         {
             Assert.Throws<ArgumentOutOfRangeException>(() =>
-                Clv0001SystemControlPacketBuilder.BuildSetFlexiChargerInput(2, (byte)start, (byte)stop));
+                Clv0001SystemControlPacketBuilder.BuildSetFlexiChargerInput(1, (byte)start, (byte)stop));
         }
+    }
+
+    [Theory]
+    [InlineData(0x02)]
+    [InlineData(0x03)]
+    [InlineData(0xFF)]
+    public void FlexiChargerPacket_RejectsEnableGreaterThanOne(byte invalidEnable)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            Clv0001SystemControlPacketBuilder.BuildSetFlexiChargerInput(invalidEnable, 70, 80));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            Clv0001SystemControlPacketBuilder.BuildWriteSystemCommandInput(
+                Clv0001SystemControlPacketBuilder.SetFlexiChargerSubCommand,
+                [invalidEnable, 70, 80]));
+
+        var tampered = Clv0001SystemControlPacketBuilder.BuildSetFlexiChargerInput(1, 70, 80);
+        tampered[PayloadOffset + 1] = invalidEnable;
+        Assert.False(Clv0001SystemControlPacketBuilder.IsAllowedWriteInput(4, tampered));
     }
 
     [Theory]
@@ -122,29 +151,149 @@ public sealed class SystemControlsTests
     }
 
     [Fact]
+    public void FlexiChargerParser_DecodesExactG6KfCaptureAndFallsBackWhenTablesEmpty()
+    {
+        var payload = CreateG6KfFlexiPayload(enabled: false, start: 0x5F, stop: 0x64);
+
+        Assert.True(Clv0001SystemControlPacketBuilder.TryParseFlexiChargerResponse(payload, out var state));
+        Assert.NotNull(state);
+        Assert.False(state!.IsEnabled);
+        Assert.Equal((byte)95, state.StartPercent);
+        Assert.Equal((byte)100, state.StopPercent);
+        Assert.Equal(new byte[] { 40, 50, 60, 70, 80, 95 }, state.SupportedStartPercents);
+        Assert.Equal(new byte[] { 60, 70, 80, 90, 100 }, state.SupportedStopPercents);
+
+        Assert.True(Clv0001SystemControlPacketBuilder.TryParseFlexiChargerResponse([0x01, 70, 80], out var shortState));
+        Assert.NotNull(shortState);
+        Assert.True(shortState!.IsEnabled);
+        Assert.Equal(new byte[] { 40, 50, 60, 70, 80, 95 }, shortState.SupportedStartPercents);
+        Assert.Equal(new byte[] { 60, 70, 80, 90, 100 }, shortState.SupportedStopPercents);
+
+        Assert.False(Clv0001SystemControlPacketBuilder.TryParseFlexiChargerResponse([0x01, 70], out _));
+    }
+
+    [Fact]
     public async Task BatteryService_AllowsReadWhileLockedBlocksWritesAndAuditsWhenArmed()
     {
         var unlocked = false;
-        var channel = new FakeSystemChannel { BatteryPayload = [0x00, 0x07] };
+        var channel = new FakeSystemChannel
+        {
+            BatteryPayload = [0x03, 0x00],
+            FlexiPayload = CreateG6KfFlexiPayload(enabled: false, start: 95, stop: 100)
+        };
         var audit = new FakeAuditLog();
         var service = new Clv0001BatteryChargeControlService(channel, audit, () => unlocked);
 
         var read = await service.ReadModeAsync();
         Assert.True(read.Succeeded);
-        Assert.Equal(new[] { "Read:0x15" }, channel.Calls);
+        Assert.Equal(new[] { "Read:0x1E", "Read:0x15" }, channel.Calls);
+        Assert.Equal(false, service.CurrentState?.IsFlexiChargerEnabled);
+        Assert.Equal(new byte[] { 40, 50, 60, 70, 80, 95 }, service.CurrentState?.SupportedStartPercents);
+        Assert.Equal(new byte[] { 60, 70, 80, 90, 100 }, service.CurrentState?.SupportedStopPercents);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SetModeAsync(2));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SetFlexiChargerThresholdsAsync(2, 75, 80));
-        Assert.Equal(new[] { "Read:0x15" }, channel.Calls);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SetModeAsync(0));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SetFlexiChargerThresholdsAsync(1, 70, 80));
+        Assert.Equal(new[] { "Read:0x1E", "Read:0x15" }, channel.Calls);
         Assert.Empty(audit.Entries);
 
         unlocked = true;
-        var setFlexi = await service.SetFlexiChargerThresholdsAsync(2, 75, 80);
+        var unsupported = await service.SetFlexiChargerThresholdsAsync(1, 75, 80);
+        Assert.False(unsupported.Succeeded);
+        Assert.Contains("Unsupported Start threshold 75%", unsupported.Message);
+        Assert.Equal(new[] { "Read:0x1E", "Read:0x15" }, channel.Calls);
+
+        var setFlexi = await service.SetFlexiChargerThresholdsAsync(1, 70, 80);
         Assert.True(setFlexi.Succeeded);
-        Assert.Equal(new[] { "Read:0x15", "Write:0x1F:02-4B-50", "Read:0x15" }, channel.Calls);
+        Assert.Equal(
+            new[] { "Read:0x1E", "Read:0x15", "Write:0x1F:01-46-50", "Read:0x1E" },
+            channel.Calls);
         Assert.Equal(new[] { ControlAction.Requested, ControlAction.Applied }, audit.Entries.Select(e => e.Action));
-        Assert.Equal((byte)75, service.CurrentState?.StartPercent);
+        Assert.Equal(true, service.CurrentState?.IsFlexiChargerEnabled);
+        Assert.Equal((byte)70, service.CurrentState?.StartPercent);
         Assert.Equal((byte)80, service.CurrentState?.StopPercent);
+
+        audit.Entries.Clear();
+        var disable = await service.SetModeAsync(0);
+        Assert.True(disable.Succeeded);
+        Assert.Equal(
+            new[] { "Read:0x1E", "Read:0x15", "Write:0x1F:01-46-50", "Read:0x1E", "Write:0x1F:00-5F-64", "Read:0x1E" },
+            channel.Calls);
+        Assert.Equal(false, service.CurrentState?.IsFlexiChargerEnabled);
+    }
+
+    [Fact]
+    public async Task BatteryService_ReportsFailureWhenEcIgnoresFlexiWrite()
+    {
+        var channel = new FakeSystemChannel
+        {
+            BatteryPayload = [0x03, 0x00],
+            FlexiPayload = CreateG6KfFlexiPayload(enabled: false, start: 95, stop: 100),
+            IgnoreFlexiWrites = true
+        };
+        var audit = new FakeAuditLog();
+        var service = new Clv0001BatteryChargeControlService(channel, audit, () => true);
+
+        Assert.True((await service.ReadModeAsync()).Succeeded);
+
+        var result = await service.SetFlexiChargerThresholdsAsync(1, 70, 80);
+        Assert.False(result.Succeeded);
+        Assert.Contains("did not apply", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(false, service.CurrentState?.IsFlexiChargerEnabled);
+        Assert.Equal((byte)95, service.CurrentState?.StartPercent);
+        Assert.Equal((byte)100, service.CurrentState?.StopPercent);
+        Assert.Equal(new[] { ControlAction.Requested, ControlAction.Failed }, audit.Entries.Select(e => e.Action));
+    }
+
+    [Fact]
+    public async Task SystemControlsViewModel_DeskCapUses70_80AndFullUses0_95_100()
+    {
+        var channel = new FakeSystemChannel
+        {
+            BatteryPayload = [0x03, 0x00],
+            FlexiPayload = CreateG6KfFlexiPayload(enabled: false, start: 95, stop: 100)
+        };
+        var audit = new FakeAuditLog();
+        var battery = new Clv0001BatteryChargeControlService(channel, audit, () => true);
+        var power = new Clv0001OemPowerModeService(channel, audit, () => true);
+        var display = new Win32DisplayRefreshService(
+            new FakeDisplayBackend(
+                new DisplayMode(1920, 1080, 32, 60),
+                [new DisplayMode(1920, 1080, 32, 60), new DisplayMode(1920, 1080, 32, 165)]),
+            audit);
+        using var vm = new SystemControlsViewModel(battery, power, display, () => true);
+
+        await vm.RefreshBatteryModeAsync();
+        Assert.Equal(BatteryLimitProfile.Full100, vm.SelectedBatteryProfile);
+        Assert.Equal(95, vm.StartThresholdPercent);
+        Assert.Equal(100, vm.StopThresholdPercent);
+        Assert.Equal([40, 50, 60, 70, 80, 95], vm.SupportedStartPercents);
+        Assert.Equal([60, 70, 80, 90, 100], vm.SupportedStopPercents);
+        Assert.Equal("Full Capacity (100%)", vm.BatteryModeReadout);
+        Assert.Equal("Full 100%", vm.BatteryCapBadge);
+
+        vm.SelectDeskCapCommand.Execute(null);
+        Assert.Equal(70, vm.StartThresholdPercent);
+        Assert.Equal(80, vm.StopThresholdPercent);
+        await vm.ApplyBatteryLimitAsync();
+        Assert.Contains("Write:0x1F:01-46-50", channel.Calls);
+        Assert.Equal(BatteryLimitProfile.DeskCap80, vm.SelectedBatteryProfile);
+        Assert.Equal("80% Cap (70–80%)", vm.BatteryCapBadge);
+
+        vm.SelectCustomFlexiCommand.Execute(null);
+        vm.StartThresholdPercent = 75;
+        Assert.False(vm.IsThresholdValid);
+        Assert.False(vm.CanApplyBatteryLimit);
+
+        vm.SelectFullModeCommand.Execute(null);
+        await vm.ApplyBatteryLimitAsync();
+        Assert.Contains("Write:0x1F:00-5F-64", channel.Calls);
+        Assert.Equal(BatteryLimitProfile.Full100, vm.SelectedBatteryProfile);
+
+        channel.Calls.Clear();
+        await vm.ResetBatteryDefaultAsync();
+        Assert.Contains("Write:0x1F:00-5F-64", channel.Calls);
+        Assert.Equal(95, vm.StartThresholdPercent);
+        Assert.Equal(100, vm.StopThresholdPercent);
     }
 
     [Fact]
@@ -212,17 +361,37 @@ public sealed class SystemControlsTests
         Assert.Equal((ushort)256, BinaryPrimitives.ReadUInt16LittleEndian(input.AsSpan(0x20, 2)));
     }
 
+    private static byte[] CreateG6KfFlexiPayload(bool enabled, byte start, byte stop)
+    {
+        var payload = new byte[256];
+        payload[0] = enabled ? (byte)0x01 : (byte)0x00;
+        payload[1] = start;
+        payload[2] = stop;
+        new byte[] { 0x28, 0x32, 0x3C, 0x46, 0x50, 0x5F }.CopyTo(payload, 0x10);
+        new byte[] { 0x3C, 0x46, 0x50, 0x5A, 0x64 }.CopyTo(payload, 0x20);
+        return payload;
+    }
+
     private sealed class FakeSystemChannel : IClv0001SystemControlChannel
     {
         public bool HasWriteAccess => true;
+        public bool IgnoreFlexiWrites { get; set; }
         public List<string> Calls { get; } = [];
         public byte[] BatteryPayload { get; set; } = [0x00, 0x07];
+        public byte[]? FlexiPayload { get; set; }
         public byte[] PowerPayload { get; set; } = [0x00, 0x04];
 
         public Clv0001IoctlResult ReadSystemCommand(byte subCommand)
         {
             _ = Clv0001SystemControlPacketBuilder.BuildReadSystemCommandInput(subCommand);
             Calls.Add($"Read:0x{subCommand:X2}");
+            if (subCommand == Clv0001SystemControlPacketBuilder.ReadFlexiChargerSubCommand)
+            {
+                return FlexiPayload is not null
+                    ? new Clv0001IoctlResult(Clv0001ProviderStatus.Available, "ok", FlexiPayload)
+                    : new Clv0001IoctlResult(Clv0001ProviderStatus.Unavailable, "not supported");
+            }
+
             var payload = subCommand == Clv0001SystemControlPacketBuilder.ReadBatteryModeSubCommand
                 ? BatteryPayload
                 : PowerPayload;
@@ -235,8 +404,13 @@ public sealed class SystemControlsTests
             Calls.Add($"Write:0x{subCommand:X2}:{BitConverter.ToString(arguments.ToArray())}");
             if (subCommand == Clv0001SystemControlPacketBuilder.SetBatteryModeSubCommand)
                 BatteryPayload = [arguments[0], BatteryPayload[1]];
-            else if (subCommand == Clv0001SystemControlPacketBuilder.SetFlexiChargerSubCommand)
-                BatteryPayload = [arguments[0], BatteryPayload[1]];
+            else if (subCommand == Clv0001SystemControlPacketBuilder.SetFlexiChargerSubCommand && !IgnoreFlexiWrites)
+            {
+                FlexiPayload ??= CreateG6KfFlexiPayload(enabled: false, start: 95, stop: 100);
+                FlexiPayload[0] = arguments[0];
+                FlexiPayload[1] = arguments[1];
+                FlexiPayload[2] = arguments[2];
+            }
             else if (subCommand == Clv0001SystemControlPacketBuilder.SetPowerModeSubCommand)
                 PowerPayload = [arguments[0], PowerPayload[1]];
             return new Clv0001IoctlResult(Clv0001ProviderStatus.Available, "applied");

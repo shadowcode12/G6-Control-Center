@@ -9,6 +9,7 @@ public static class Clv0001SystemControlPacketBuilder
 
     public const byte ReadBatteryModeSubCommand = 0x15;
     public const byte SetBatteryModeSubCommand = 0x16;
+    public const byte ReadFlexiChargerSubCommand = 0x1E;
     public const byte SetFlexiChargerSubCommand = 0x1F;
     public const byte SetDgpuPowerSubCommand = 0x22;
     public const byte ReadPowerModeSubCommand = 0x36;
@@ -19,6 +20,9 @@ public static class Clv0001SystemControlPacketBuilder
     public const int MaxBatteryStopPercent = 100;
     public const int MinBatteryThresholdGap = 5;
 
+    public static readonly IReadOnlyList<byte> DefaultSupportedStartPercents = [40, 50, 60, 70, 80, 95];
+    public static readonly IReadOnlyList<byte> DefaultSupportedStopPercents = [60, 70, 80, 90, 100];
+
     private const int PayloadLength = 256;
     private const int PayloadOffset = 0x22;
     private static readonly Guid DsmGuid = new("93f224e4-fbdc-4bbf-add6-db71bdc0afad");
@@ -26,6 +30,7 @@ public static class Clv0001SystemControlPacketBuilder
     private static readonly HashSet<byte> ReadAllowlist =
     [
         ReadBatteryModeSubCommand,
+        ReadFlexiChargerSubCommand,
         ReadPowerModeSubCommand
     ];
 
@@ -74,6 +79,9 @@ public static class Clv0001SystemControlPacketBuilder
     public static byte[] BuildReadBatteryModeInput() =>
         BuildReadSystemCommandInput(ReadBatteryModeSubCommand);
 
+    public static byte[] BuildReadFlexiChargerInput() =>
+        BuildReadSystemCommandInput(ReadFlexiChargerSubCommand);
+
     public static byte[] BuildReadPowerModeInput() =>
         BuildReadSystemCommandInput(ReadPowerModeSubCommand);
 
@@ -85,12 +93,15 @@ public static class Clv0001SystemControlPacketBuilder
         return BuildWriteSystemCommandInput(SetBatteryModeSubCommand, [mode]);
     }
 
-    public static byte[] BuildSetFlexiChargerInput(byte mode, byte startPct, byte stopPct)
+    public static byte[] BuildSetFlexiChargerInput(byte enable, byte startPct, byte stopPct)
     {
+        if (enable > 1)
+            throw new ArgumentOutOfRangeException(nameof(enable), "FlexiCharger enable byte must be 0 (OFF) or 1 (ON).");
+
         if (!ValidateBatteryThresholds(startPct, stopPct, out var error))
             throw new ArgumentOutOfRangeException(nameof(startPct), error);
 
-        return BuildWriteSystemCommandInput(SetFlexiChargerSubCommand, [mode, startPct, stopPct]);
+        return BuildWriteSystemCommandInput(SetFlexiChargerSubCommand, [enable, startPct, stopPct]);
     }
 
     public static byte[] BuildSetDgpuPowerInput(bool enabled) =>
@@ -137,10 +148,13 @@ public static class Clv0001SystemControlPacketBuilder
         if (subCommand == SetDgpuPowerSubCommand && arguments[0] > 1)
             throw new ArgumentOutOfRangeException(nameof(arguments), "dGPU power state byte must be 0 (OFF) or 1 (ON).");
 
-        if (subCommand == SetFlexiChargerSubCommand &&
-            !ValidateBatteryThresholds(arguments[1], arguments[2], out var error))
+        if (subCommand == SetFlexiChargerSubCommand)
         {
-            throw new ArgumentOutOfRangeException(nameof(arguments), error);
+            if (arguments[0] > 1)
+                throw new ArgumentOutOfRangeException(nameof(arguments), "FlexiCharger enable byte must be 0 (OFF) or 1 (ON).");
+
+            if (!ValidateBatteryThresholds(arguments[1], arguments[2], out var error))
+                throw new ArgumentOutOfRangeException(nameof(arguments), error);
         }
 
         if (subCommand == SetCpuPowerLimitsSubCommand &&
@@ -172,6 +186,57 @@ public static class Clv0001SystemControlPacketBuilder
             SupportedModesMask: supportedMask,
             ModeName: BatteryChargeModeState.FormatModeName(currentMode));
         return true;
+    }
+
+    public static bool TryParseFlexiChargerResponse(
+        ReadOnlySpan<byte> payload,
+        out FlexiChargerState? state)
+    {
+        state = null;
+        if (payload.Length < 3)
+            return false;
+
+        var isEnabled = payload[0] != 0;
+        var startPercent = payload[1];
+        var stopPercent = payload[2];
+        var supportedStarts = ParseSupportedPercentList(payload, 0x10, 16, DefaultSupportedStartPercents);
+        var supportedStops = ParseSupportedPercentList(payload, 0x20, 16, DefaultSupportedStopPercents);
+
+        state = new FlexiChargerState(
+            IsEnabled: isEnabled,
+            StartPercent: startPercent,
+            StopPercent: stopPercent,
+            SupportedStartPercents: supportedStarts,
+            SupportedStopPercents: supportedStops);
+        return true;
+    }
+
+    private static IReadOnlyList<byte> ParseSupportedPercentList(
+        ReadOnlySpan<byte> payload,
+        int offset,
+        int maxCount,
+        IReadOnlyList<byte> fallback)
+    {
+        if (payload.Length <= offset)
+            return fallback;
+
+        var end = Math.Min(payload.Length, offset + maxCount);
+        var values = new List<byte>(maxCount);
+        for (var i = offset; i < end; i++)
+        {
+            var value = payload[i];
+            if (value == 0)
+                break;
+
+            if (value <= MaxBatteryStopPercent && !values.Contains(value))
+                values.Add(value);
+        }
+
+        if (values.Count == 0)
+            return fallback;
+
+        values.Sort();
+        return values;
     }
 
     public static bool TryParsePowerModeResponse(
@@ -226,6 +291,7 @@ public static class Clv0001SystemControlPacketBuilder
                 payload[1] <= 3 &&
                 payload[2..].IndexOfAnyExcept((byte)0) < 0,
             SetFlexiChargerSubCommand =>
+                payload[1] <= 1 &&
                 ValidateBatteryThresholds(payload[2], payload[3], out _) &&
                 payload[4..].IndexOfAnyExcept((byte)0) < 0,
             SetDgpuPowerSubCommand =>

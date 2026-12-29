@@ -30,11 +30,12 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
 
     private BatteryLimitProfile _selectedBatteryProfile = BatteryLimitProfile.DeskCap80;
-    private int _startThresholdPercent = 75;
+    private int _startThresholdPercent = 70;
     private int _stopThresholdPercent = 80;
+    private bool _syncingBatteryOptions;
     private bool _isThresholdValid = true;
-    private string _thresholdValidationMessage = "Valid thresholds · Start 75% / Stop 80% (gap 5%).";
-    private string _batteryControlStatus = "Read-only query pending (cmd 4 / 0x15).";
+    private string _thresholdValidationMessage = "Valid thresholds · Start 70% / Stop 80% (gap 10%).";
+    private string _batteryControlStatus = "Read-only query pending (cmd 4 / 0x1E).";
     private string _oemPowerModeStatus = "Read-only query pending (cmd 4 / 0x36).";
     private OemPowerModeOption? _selectedOemPowerMode;
     private IReadOnlyList<uint> _supportedRefreshRates = [];
@@ -146,6 +147,10 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         _selectedKeyboardSleepTimer = KeyboardSleepTimerOptions[0];
 
         OemPowerModes = [];
+        SupportedStartPercents = new ObservableCollection<int>(Clv0001SystemControlPacketBuilder.DefaultSupportedStartPercents.Select(b => (int)b));
+        SupportedStopPercents = new ObservableCollection<int>(Clv0001SystemControlPacketBuilder.DefaultSupportedStopPercents.Select(b => (int)b));
+        SupportedStartOptions = new ObservableCollection<BatteryThresholdOption>(SupportedStartPercents.Select(v => new BatteryThresholdOption(v)));
+        SupportedStopOptions = new ObservableCollection<BatteryThresholdOption>(SupportedStopPercents.Select(v => new BatteryThresholdOption(v)));
         RefreshBatteryModeCommand = new RelayCommand(_ => _ = RefreshBatteryModeAsync(), _ => true);
         SelectFullModeCommand = new RelayCommand(_ => SelectBatteryProfile(BatteryLimitProfile.Full100), _ => true);
         SelectDeskCapCommand = new RelayCommand(_ => SelectBatteryProfile(BatteryLimitProfile.DeskCap80), _ => true);
@@ -266,11 +271,18 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         }
     }
 
+    public ObservableCollection<int> SupportedStartPercents { get; }
+    public ObservableCollection<int> SupportedStopPercents { get; }
+    public ObservableCollection<BatteryThresholdOption> SupportedStartOptions { get; }
+    public ObservableCollection<BatteryThresholdOption> SupportedStopOptions { get; }
+
     public int StartThresholdPercent
     {
         get => _startThresholdPercent;
         set
         {
+            if (_syncingBatteryOptions)
+                return;
             if (!SetProperty(ref _startThresholdPercent, Math.Clamp(value, 0, 100)))
                 return;
             UpdateThresholdValidation();
@@ -282,6 +294,8 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         get => _stopThresholdPercent;
         set
         {
+            if (_syncingBatteryOptions)
+                return;
             if (!SetProperty(ref _stopThresholdPercent, Math.Clamp(value, 0, 100)))
                 return;
             UpdateThresholdValidation();
@@ -292,17 +306,21 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
     public string ThresholdValidationMessage { get => _thresholdValidationMessage; private set => SetProperty(ref _thresholdValidationMessage, value); }
     public string BatteryControlStatus { get => _batteryControlStatus; private set => SetProperty(ref _batteryControlStatus, value); }
     public string BatteryModeReadout => _batteryService.CurrentState is { } state
-        ? state.StartPercent is byte s && state.StopPercent is byte e
-            ? $"{state.ModeName} · {s}%–{e}%"
-            : $"{state.ModeName} (0x{state.CurrentMode:X2})"
+        ? state.IsFlexiChargerEnabled == false
+            ? "Full Capacity (100%)"
+            : state.StartPercent is byte s && state.StopPercent is byte e
+                ? $"{state.ModeName} · {s}%–{e}%"
+                : $"{state.ModeName} (0x{state.CurrentMode:X2})"
         : "Unavailable";
     public string BatterySupportedModesSummary => _batteryService.CurrentState?.SupportedModesSummary ?? "Not reported";
     public string BatteryCapBadge => _batteryService.CurrentState is { } state
-        ? state.StartPercent is byte s && state.StopPercent is byte e
-            ? $"{e}% Cap ({s}–{e}%)"
-            : state.CurrentMode == (byte)BatteryChargeMode.FullCapacity
-                ? "Full 100%"
-                : state.ModeName
+        ? state.IsFlexiChargerEnabled == false
+            ? "Full 100%"
+            : state.StartPercent is byte s && state.StopPercent is byte e
+                ? $"{e}% Cap ({s}–{e}%)"
+                : state.CurrentMode == (byte)BatteryChargeMode.FullCapacity
+                    ? "Full 100%"
+                    : state.ModeName
         : "N/A";
     public bool CanApplyBatteryLimit =>
         CanWriteBattery &&
@@ -704,6 +722,7 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         {
             var result = await _batteryService.ReadModeAsync();
             BatteryControlStatus = result.Message;
+            SyncBatteryStateFromService();
         }
         catch (Exception ex)
         {
@@ -760,13 +779,15 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
             SystemControlOperationResult result;
             if (SelectedBatteryProfile == BatteryLimitProfile.Full100)
             {
-                result = await _batteryService.SetModeAsync((byte)BatteryChargeMode.FullCapacity);
+                StartThresholdPercent = 95;
+                StopThresholdPercent = 100;
+                result = await _batteryService.SetFlexiChargerThresholdsAsync(0, 95, 100);
             }
             else if (SelectedBatteryProfile == BatteryLimitProfile.DeskCap80)
             {
-                StartThresholdPercent = 75;
+                StartThresholdPercent = 70;
                 StopThresholdPercent = 80;
-                result = await _batteryService.SetFlexiChargerThresholdsAsync((byte)BatteryChargeMode.Custom, 75, 80);
+                result = await _batteryService.SetFlexiChargerThresholdsAsync(1, 70, 80);
             }
             else
             {
@@ -777,12 +798,13 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
                 }
 
                 result = await _batteryService.SetFlexiChargerThresholdsAsync(
-                    (byte)BatteryChargeMode.Custom,
+                    1,
                     (byte)StartThresholdPercent,
                     (byte)StopThresholdPercent);
             }
 
             BatteryControlStatus = result.Message;
+            SyncBatteryStateFromService();
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException or System.IO.IOException or UnauthorizedAccessException)
         {
@@ -806,10 +828,11 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
 
         try
         {
-            var result = await _batteryService.SetModeAsync((byte)BatteryChargeMode.FullCapacity);
+            var result = await _batteryService.SetFlexiChargerThresholdsAsync(0, 95, 100);
             BatteryControlStatus = result.Succeeded
-                ? "Restored Default: Full Capacity (100%) · sliders reset to 95% / 100%."
+                ? "Restored Default: Full Capacity (100% · FlexiCharger OFF, 95% / 100%)."
                 : result.Message;
+            SyncBatteryStateFromService();
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException or System.IO.IOException or UnauthorizedAccessException)
         {
@@ -1398,8 +1421,71 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         }
         else if (profile == BatteryLimitProfile.DeskCap80)
         {
-            StartThresholdPercent = 75;
+            StartThresholdPercent = 70;
             StopThresholdPercent = 80;
+        }
+    }
+
+    private void SyncBatteryStateFromService()
+    {
+        var state = _batteryService.CurrentState;
+        if (state is null)
+            return;
+
+        if (state.SupportedStartPercents is { Count: > 0 } starts)
+            SyncThresholdCollection(SupportedStartPercents, SupportedStartOptions, starts);
+
+        if (state.SupportedStopPercents is { Count: > 0 } stops)
+            SyncThresholdCollection(SupportedStopPercents, SupportedStopOptions, stops);
+
+        if (state.IsFlexiChargerEnabled == false)
+        {
+            SelectedBatteryProfile = BatteryLimitProfile.Full100;
+            if (state.StartPercent is byte start && SupportedStartPercents.Contains(start))
+                StartThresholdPercent = start;
+            if (state.StopPercent is byte stop && SupportedStopPercents.Contains(stop))
+                StopThresholdPercent = stop;
+        }
+        else if (state.IsFlexiChargerEnabled == true)
+        {
+            if (state.StartPercent is byte start && state.StopPercent is byte stop)
+            {
+                SelectedBatteryProfile = start == 70 && stop == 80
+                    ? BatteryLimitProfile.DeskCap80
+                    : BatteryLimitProfile.CustomFlexi;
+                StartThresholdPercent = start;
+                StopThresholdPercent = stop;
+            }
+            else
+            {
+                SelectedBatteryProfile = BatteryLimitProfile.CustomFlexi;
+            }
+        }
+    }
+
+    private void SyncThresholdCollection(
+        ObservableCollection<int> values,
+        ObservableCollection<BatteryThresholdOption> options,
+        IReadOnlyList<byte> incoming)
+    {
+        var incomingInts = incoming.Select(b => (int)b).ToArray();
+        if (values.SequenceEqual(incomingInts))
+            return;
+
+        _syncingBatteryOptions = true;
+        try
+        {
+            values.Clear();
+            options.Clear();
+            foreach (var value in incomingInts)
+            {
+                values.Add(value);
+                options.Add(new BatteryThresholdOption(value));
+            }
+        }
+        finally
+        {
+            _syncingBatteryOptions = false;
         }
     }
 
@@ -1409,6 +1495,17 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
             _startThresholdPercent,
             _stopThresholdPercent,
             out var error);
+        if (_isThresholdValid && SupportedStartPercents.Count > 0 && !SupportedStartPercents.Contains(_startThresholdPercent))
+        {
+            _isThresholdValid = false;
+            error = $"Start threshold {_startThresholdPercent}% is not supported by EC ({string.Join(", ", SupportedStartPercents)}%).";
+        }
+        else if (_isThresholdValid && SupportedStopPercents.Count > 0 && !SupportedStopPercents.Contains(_stopThresholdPercent))
+        {
+            _isThresholdValid = false;
+            error = $"Stop threshold {_stopThresholdPercent}% is not supported by EC ({string.Join(", ", SupportedStopPercents)}%).";
+        }
+
         ThresholdValidationMessage = _isThresholdValid
             ? $"Valid thresholds · Start {_startThresholdPercent}% / Stop {_stopThresholdPercent}% (gap {_stopThresholdPercent - _startThresholdPercent}%)."
             : error ?? "Invalid battery thresholds.";
