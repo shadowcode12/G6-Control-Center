@@ -2098,7 +2098,7 @@
 
                 <Border Style="{StaticResource BatteryPageVisibility}" Background="{StaticResource SurfaceBrush}" CornerRadius="18" Padding="22" Margin="0,0,16,0">
                     <StackPanel>
-                        <TextBlock Text="Live battery health telemetry and FlexiCharger charge limits (40–100%)." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
+                        <TextBlock Text="Live battery health telemetry and FlexiCharger charge limits (CLV0001 0x1E / 0x1F)." FontSize="11" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
                         <UniformGrid Columns="2">
                             <Border Style="{StaticResource MetricCard}">
                                 <StackPanel><TextBlock Text="CHARGE" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" /><TextBlock Text="{Binding BatteryTelemetry.ChargePercent}" FontSize="24" FontWeight="SemiBold" Margin="0,12,0,0" /></StackPanel>
@@ -2140,7 +2140,7 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="BATTERY CHARGE CONTROL · CLV0001 (0x15 / 0x16 / 0x1F)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
+                                        <TextBlock Text="BATTERY CHARGE CONTROL · CLV0001 (0x1E / 0x1F)" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentBrush}" />
                                         <TextBlock Text="{Binding SystemControls.BatteryModeReadout, StringFormat=Current Mode: {0}}" FontSize="14" FontWeight="SemiBold" Margin="0,5,0,2" />
                                         <TextBlock Text="{Binding SystemControls.BatterySupportedModesSummary, StringFormat=Supported: {0}}" FontSize="9" Foreground="{StaticResource MutedBrush}" />
                                     </StackPanel>
@@ -2172,11 +2172,21 @@
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
                                     <TextBlock Grid.Row="0" Text="Start Charging At" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="0,0,0,6" />
-                                    <Slider Grid.Row="0" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="40" Maximum="95" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SystemControls.StartThresholdPercent, Mode=TwoWay}" />
-                                    <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding SystemControls.StartThresholdPercent, StringFormat={}{0}%}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,6" />
+                                    <ComboBox Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="2"
+                                              ItemsSource="{Binding SystemControls.SupportedStartOptions}"
+                                              DisplayMemberPath="Label"
+                                              SelectedValuePath="Value"
+                                              SelectedValue="{Binding SystemControls.StartThresholdPercent, Mode=TwoWay}"
+                                              Style="{StaticResource DarkComboBox}"
+                                              HorizontalAlignment="Left" Width="140" Margin="0,0,0,6" />
                                     <TextBlock Grid.Row="1" Text="Stop Charging At" FontSize="10" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
-                                    <Slider Grid.Row="1" Grid.Column="1" Style="{StaticResource CurveSlider}" Minimum="45" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding SystemControls.StopThresholdPercent, Mode=TwoWay}" />
-                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding SystemControls.StopThresholdPercent, StringFormat={}{0}%}" FontSize="10" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                    <ComboBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
+                                              ItemsSource="{Binding SystemControls.SupportedStopOptions}"
+                                              DisplayMemberPath="Label"
+                                              SelectedValuePath="Value"
+                                              SelectedValue="{Binding SystemControls.StopThresholdPercent, Mode=TwoWay}"
+                                              Style="{StaticResource DarkComboBox}"
+                                              HorizontalAlignment="Left" Width="140" />
                                 </Grid>
                                 <TextBlock Text="{Binding SystemControls.ThresholdValidationMessage}" FontSize="9" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0" />
                                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">

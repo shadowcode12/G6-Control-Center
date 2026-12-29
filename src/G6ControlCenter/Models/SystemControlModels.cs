@@ -7,12 +7,28 @@ public enum BatteryChargeMode : byte
     Custom = 2
 }
 
+public sealed record FlexiChargerState(
+    bool IsEnabled,
+    byte StartPercent,
+    byte StopPercent,
+    IReadOnlyList<byte> SupportedStartPercents,
+    IReadOnlyList<byte> SupportedStopPercents);
+
+public sealed record BatteryThresholdOption(int Value)
+{
+    public string Label => $"{Value}%";
+    public override string ToString() => Label;
+}
+
 public sealed record BatteryChargeModeState(
     byte CurrentMode,
     byte SupportedModesMask,
     string ModeName,
     byte? StartPercent = null,
-    byte? StopPercent = null)
+    byte? StopPercent = null,
+    bool? IsFlexiChargerEnabled = null,
+    IReadOnlyList<byte>? SupportedStartPercents = null,
+    IReadOnlyList<byte>? SupportedStopPercents = null)
 {
     public bool SupportsMode(byte mode) =>
         mode <= 3 && (SupportedModesMask & (1 << mode)) != 0;
@@ -21,6 +37,9 @@ public sealed record BatteryChargeModeState(
     {
         get
         {
+            if (SupportedStartPercents is { Count: > 0 } starts && SupportedStopPercents is { Count: > 0 } stops)
+                return $"FlexiCharger · Start: {string.Join(", ", starts)}% · Stop: {string.Join(", ", stops)}%";
+
             var names = new List<string>();
             for (byte mode = 0; mode <= 3; mode++)
             {
