@@ -464,28 +464,13 @@ public sealed class JsonFanPresetService : IFanPresetService
             .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-    private async Task PersistAsync()
+    private Task PersistAsync()
     {
-        var directory = Path.GetDirectoryName(_path);
-        if (!string.IsNullOrWhiteSpace(directory))
-            Directory.CreateDirectory(directory);
-
         string json;
         lock (_gate)
             json = JsonSerializer.Serialize(_presets, JsonOptions);
 
-        var tempPath = $"{_path}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            await File.WriteAllTextAsync(tempPath, json);
-            File.Move(tempPath, _path, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(tempPath))
-            {
-                try { File.Delete(tempPath); } catch { /* Best-effort cleanup */ }
-            }
-        }
+        SafeLocalFileGuard.SafeWriteAllTextAtomic(_path, json);
+        return Task.CompletedTask;
     }
 }

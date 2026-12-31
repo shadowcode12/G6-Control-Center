@@ -530,8 +530,26 @@ public sealed class NvmlGpuTuningService : IGpuTuningService
 
     private sealed class NativeNvmlBackend : INvmlBackend
     {
+        private readonly Func<string?> _nvmlPathResolver;
+        private nint _libraryHandle;
         private bool _initialized;
         private nint _deviceHandle;
+
+        private NvmlInitDelegate? _init;
+        private NvmlShutdownDelegate? _shutdown;
+        private NvmlDeviceGetHandleByIndexDelegate? _getHandleByIndex;
+        private NvmlDeviceSetOffsetDelegate? _setGpcOffset;
+        private NvmlDeviceSetOffsetDelegate? _setMemOffset;
+        private NvmlDeviceSetLockedClocksDelegate? _setLockedClocks;
+        private NvmlDeviceHandleOnlyDelegate? _resetLockedClocks;
+        private NvmlGetPowerConstraintsDelegate? _getPowerConstraints;
+        private NvmlGetPowerLimitDelegate? _getPowerLimit;
+        private NvmlSetPowerLimitDelegate? _setPowerLimit;
+
+        public NativeNvmlBackend(Func<string?>? nvmlPathResolver = null)
+        {
+            _nvmlPathResolver = nvmlPathResolver ?? NvmlTelemetryService.FindTrustedNvmlPath;
+        }
 
         public int EnsureInitialized(out nint deviceHandle)
         {
@@ -541,20 +559,46 @@ public sealed class NvmlGpuTuningService : IGpuTuningService
                 return NvmlSuccess;
             }
 
+            deviceHandle = nint.Zero;
             try
             {
-                var initRc = nvmlInit_v2();
-                if (initRc != NvmlSuccess)
+                if (_libraryHandle == nint.Zero)
                 {
-                    deviceHandle = nint.Zero;
-                    return initRc;
+                    var nvmlPath = _nvmlPathResolver();
+                    if (string.IsNullOrWhiteSpace(nvmlPath) || !System.IO.Path.IsPathFullyQualified(nvmlPath) || !System.IO.File.Exists(nvmlPath))
+                        return NvmlErrorNotSupported;
+
+                    if (!System.Runtime.InteropServices.NativeLibrary.TryLoad(nvmlPath, out _libraryHandle))
+                        return NvmlErrorNotSupported;
+
+                    _init = TryBind<NvmlInitDelegate>("nvmlInit_v2");
+                    _shutdown = TryBind<NvmlShutdownDelegate>("nvmlShutdown");
+                    _getHandleByIndex = TryBind<NvmlDeviceGetHandleByIndexDelegate>("nvmlDeviceGetHandleByIndex_v2");
+                    _setGpcOffset = TryBind<NvmlDeviceSetOffsetDelegate>("nvmlDeviceSetGpcClkVfOffset");
+                    _setMemOffset = TryBind<NvmlDeviceSetOffsetDelegate>("nvmlDeviceSetMemClkVfOffset");
+                    _setLockedClocks = TryBind<NvmlDeviceSetLockedClocksDelegate>("nvmlDeviceSetGpuLockedClocks");
+                    _resetLockedClocks = TryBind<NvmlDeviceHandleOnlyDelegate>("nvmlDeviceResetGpuLockedClocks");
+                    _getPowerConstraints = TryBind<NvmlGetPowerConstraintsDelegate>("nvmlDeviceGetPowerManagementLimitConstraints");
+                    _getPowerLimit = TryBind<NvmlGetPowerLimitDelegate>("nvmlDeviceGetPowerManagementLimit");
+                    _setPowerLimit = TryBind<NvmlSetPowerLimitDelegate>("nvmlDeviceSetPowerManagementLimit");
+
+                    if (_init is null || _shutdown is null || _getHandleByIndex is null)
+                    {
+                        System.Runtime.InteropServices.NativeLibrary.Free(_libraryHandle);
+                        _libraryHandle = nint.Zero;
+                        return NvmlErrorNotSupported;
+                    }
                 }
 
-                var devRc = nvmlDeviceGetHandleByIndex_v2(0, out _deviceHandle);
+                var initRc = _init!();
+                if (initRc != NvmlSuccess)
+                    return initRc;
+
+                var devRc = _getHandleByIndex!(0, out _deviceHandle);
                 if (devRc != NvmlSuccess)
                 {
-                    _ = nvmlShutdown();
-                    deviceHandle = nint.Zero;
+                    try { _ = _shutdown?.Invoke(); } catch { }
+                    _deviceHandle = nint.Zero;
                     return devRc;
                 }
 
@@ -564,63 +608,69 @@ public sealed class NvmlGpuTuningService : IGpuTuningService
             }
             catch (DllNotFoundException)
             {
-                deviceHandle = nint.Zero;
                 return NvmlErrorNotSupported;
             }
             catch (EntryPointNotFoundException)
             {
-                deviceHandle = nint.Zero;
                 return NvmlErrorNotSupported;
             }
         }
 
-        public int SetGpcClkVfOffset(nint device, int offsetMHz) => nvmlDeviceSetGpcClkVfOffset(device, offsetMHz);
-        public int SetMemClkVfOffset(nint device, int offsetMHz) => nvmlDeviceSetMemClkVfOffset(device, offsetMHz);
-        public int SetGpuLockedClocks(nint device, uint minClockMHz, uint maxClockMHz) => nvmlDeviceSetGpuLockedClocks(device, minClockMHz, maxClockMHz);
-        public int ResetGpuLockedClocks(nint device) => nvmlDeviceResetGpuLockedClocks(device);
-        public int GetPowerManagementLimitConstraints(nint device, out uint minLimitMw, out uint maxLimitMw) => nvmlDeviceGetPowerManagementLimitConstraints(device, out minLimitMw, out maxLimitMw);
-        public int GetPowerManagementLimit(nint device, out uint limitMw) => nvmlDeviceGetPowerManagementLimit(device, out limitMw);
-        public int SetPowerManagementLimit(nint device, uint limitMw) => nvmlDeviceSetPowerManagementLimit(device, limitMw);
+        public int SetGpcClkVfOffset(nint device, int offsetMHz) => _setGpcOffset?.Invoke(device, offsetMHz) ?? NvmlErrorNotSupported;
+        public int SetMemClkVfOffset(nint device, int offsetMHz) => _setMemOffset?.Invoke(device, offsetMHz) ?? NvmlErrorNotSupported;
+        public int SetGpuLockedClocks(nint device, uint minClockMHz, uint maxClockMHz) => _setLockedClocks?.Invoke(device, minClockMHz, maxClockMHz) ?? NvmlErrorNotSupported;
+        public int ResetGpuLockedClocks(nint device) => _resetLockedClocks?.Invoke(device) ?? NvmlErrorNotSupported;
+        public int GetPowerManagementLimitConstraints(nint device, out uint minLimitMw, out uint maxLimitMw)
+        {
+            if (_getPowerConstraints is null) { minLimitMw = 0; maxLimitMw = 0; return NvmlErrorNotSupported; }
+            return _getPowerConstraints(device, out minLimitMw, out maxLimitMw);
+        }
+        public int GetPowerManagementLimit(nint device, out uint limitMw)
+        {
+            if (_getPowerLimit is null) { limitMw = 0; return NvmlErrorNotSupported; }
+            return _getPowerLimit(device, out limitMw);
+        }
+        public int SetPowerManagementLimit(nint device, uint limitMw) => _setPowerLimit?.Invoke(device, limitMw) ?? NvmlErrorNotSupported;
+
+        private TDelegate? TryBind<TDelegate>(string exportName) where TDelegate : Delegate =>
+            _libraryHandle != nint.Zero && System.Runtime.InteropServices.NativeLibrary.TryGetExport(_libraryHandle, exportName, out var ptr)
+                ? Marshal.GetDelegateForFunctionPointer<TDelegate>(ptr)
+                : null;
 
         public void Dispose()
         {
-            if (!_initialized)
-                return;
+            if (_initialized)
+            {
+                _initialized = false;
+                _deviceHandle = nint.Zero;
+                try { _ = _shutdown?.Invoke(); }
+                catch { }
+            }
 
-            _initialized = false;
-            _deviceHandle = nint.Zero;
-            try { _ = nvmlShutdown(); }
-            catch { }
+            if (_libraryHandle != nint.Zero)
+            {
+                System.Runtime.InteropServices.NativeLibrary.Free(_libraryHandle);
+                _libraryHandle = nint.Zero;
+            }
         }
 
-        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
-        private static extern int nvmlInit_v2();
-
-        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
-        private static extern int nvmlShutdown();
-
-        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
-        private static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out nint device);
-
-        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
-        private static extern int nvmlDeviceSetGpcClkVfOffset(nint device, int offset);
-
-        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
-        private static extern int nvmlDeviceSetMemClkVfOffset(nint device, int offset);
-
-        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
-        private static extern int nvmlDeviceSetGpuLockedClocks(nint device, uint minGpuClockMHz, uint maxGpuClockMHz);
-
-        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
-        private static extern int nvmlDeviceResetGpuLockedClocks(nint device);
-
-        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
-        private static extern int nvmlDeviceGetPowerManagementLimitConstraints(nint device, out uint minLimit, out uint maxLimit);
-
-        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
-        private static extern int nvmlDeviceGetPowerManagementLimit(nint device, out uint limit);
-
-        [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
-        private static extern int nvmlDeviceSetPowerManagementLimit(nint device, uint limit);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlInitDelegate();
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlShutdownDelegate();
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlDeviceGetHandleByIndexDelegate(uint index, out nint device);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlDeviceSetOffsetDelegate(nint device, int offset);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlDeviceSetLockedClocksDelegate(nint device, uint minGpuClockMHz, uint maxGpuClockMHz);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlDeviceHandleOnlyDelegate(nint device);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlGetPowerConstraintsDelegate(nint device, out uint minLimit, out uint maxLimit);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlGetPowerLimitDelegate(nint device, out uint limit);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        private delegate int NvmlSetPowerLimitDelegate(nint device, uint limit);
     }
 }

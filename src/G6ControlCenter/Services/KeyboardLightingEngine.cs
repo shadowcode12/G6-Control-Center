@@ -75,6 +75,11 @@ public sealed class KeyboardLightingEngine : IKeyboardLightingEngine
     private long _writesSentCount;
     private long _writesSkippedCount;
     private long _framesDroppedEcBusy;
+    private int _consecutiveWriteFailures;
+    private DateTimeOffset? _backoffUntilUtc;
+    private DateTimeOffset? _lastErrorLogUtc;
+    private const int MaxConsecutiveWriteFailures = 5;
+    private static readonly TimeSpan ErrorLogCooldown = TimeSpan.FromSeconds(30);
 
     // Event-driven Thermal Reactive state
     private double? _lastThermalAnchorC;
@@ -222,13 +227,16 @@ public sealed class KeyboardLightingEngine : IKeyboardLightingEngine
         ArgumentNullException.ThrowIfNull(tempProvider);
 
         CancellationTokenSource? oldCts;
+        Task? oldTask;
         KeyboardEffectMode previousMode;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             previousMode = _activeMode;
             oldCts = _cts;
+            oldTask = _loopTask;
             _cts = null;
+            _loopTask = null;
 
             _activeMode = mode;
             _baseColor = baseColor;
@@ -238,10 +246,12 @@ public sealed class KeyboardLightingEngine : IKeyboardLightingEngine
             _lastThermalAnchorC = null;
             _thermalLerpActive = false;
             _thermalLerpStep = 0;
+            _consecutiveWriteFailures = 0;
+            _backoffUntilUtc = null;
             _lastTempProvider = tempProvider;
         }
 
-        CancelQuietly(oldCts);
+        RetireLoop(oldCts, oldTask);
 
         if (mode == KeyboardEffectMode.Static)
         {
@@ -282,6 +292,7 @@ public sealed class KeyboardLightingEngine : IKeyboardLightingEngine
         KeyboardEffectMode activeMode;
         bool isRunning;
         CancellationTokenSource? oldCts = null;
+        Task? oldTask = null;
         Func<double?>? tempProvider;
         lock (_gate)
         {
@@ -291,14 +302,17 @@ public sealed class KeyboardLightingEngine : IKeyboardLightingEngine
             isRunning = _cts is { IsCancellationRequested: false } && activeMode != KeyboardEffectMode.Static;
             tempProvider = _lastTempProvider;
             if (isRunning && previousSpeed != speed && tempProvider is not null)
+            {
                 oldCts = _cts;
+                oldTask = _loopTask;
+            }
         }
 
         if (isRunning && previousSpeed != speed)
         {
             if (oldCts is not null && tempProvider is not null)
             {
-                CancelQuietly(oldCts);
+                RetireLoop(oldCts, oldTask);
                 var interval = EffectiveInterval(speed);
                 var cts = new CancellationTokenSource();
                 int generation;
@@ -379,20 +393,25 @@ public sealed class KeyboardLightingEngine : IKeyboardLightingEngine
     public void StopEffect()
     {
         CancellationTokenSource? oldCts;
+        Task? oldTask;
         KeyboardEffectMode previousMode;
         lock (_gate)
         {
             previousMode = _activeMode;
             oldCts = _cts;
+            oldTask = _loopTask;
             _cts = null;
+            _loopTask = null;
             _activeMode = KeyboardEffectMode.Static;
             _lastSentRgb = null;
             _lastThermalAnchorC = null;
             _thermalLerpActive = false;
             _thermalLerpStep = 0;
+            _consecutiveWriteFailures = 0;
+            _backoffUntilUtc = null;
         }
 
-        CancelQuietly(oldCts);
+        RetireLoop(oldCts, oldTask);
 
         if (previousMode != KeyboardEffectMode.Static)
         {
@@ -402,6 +421,35 @@ public sealed class KeyboardLightingEngine : IKeyboardLightingEngine
                 "Static",
                 "Software lighting engine stopped.");
         }
+    }
+
+    private void StopEffectFromLoop(int generation, string reason)
+    {
+        KeyboardEffectMode previousMode;
+        CancellationTokenSource? oldCts;
+        Task? oldTask;
+        lock (_gate)
+        {
+            if (_loopGeneration != generation || _activeMode == KeyboardEffectMode.Static)
+                return;
+            previousMode = _activeMode;
+            oldCts = _cts;
+            oldTask = _loopTask;
+            _cts = null;
+            _loopTask = null;
+            _activeMode = KeyboardEffectMode.Static;
+            _lastSentRgb = null;
+            _lastThermalAnchorC = null;
+            _thermalLerpActive = false;
+            _thermalLerpStep = 0;
+            _consecutiveWriteFailures = 0;
+            _backoffUntilUtc = null;
+        }
+
+        // Cancel immediately and schedule CTS disposal after RunLoopAsync exits (never self-dispose while running).
+        RetireLoop(oldCts, oldTask);
+
+        LogModeEvent(ControlAction.Reverted, previousMode.ToString(), "Static", reason);
     }
 
     internal bool StepThermalFrame(double tempC)
@@ -469,6 +517,12 @@ public sealed class KeyboardLightingEngine : IKeyboardLightingEngine
                 return false;
             }
 
+            if (_backoffUntilUtc is DateTimeOffset backoffUntil && now < backoffUntil)
+            {
+                Interlocked.Increment(ref _writesSkippedCount);
+                return false;
+            }
+
             if (_lastSentRgb is RgbColor prev && prev == quantized)
             {
                 Interlocked.Increment(ref _writesSkippedCount);
@@ -496,27 +550,39 @@ public sealed class KeyboardLightingEngine : IKeyboardLightingEngine
 
         try
         {
-            lock (_gate)
-            {
-                _lastSentRgb = quantized;
-                _lastWriteUtc = now;
-                _recentWriteTimestamps.Enqueue(now);
-                var cutoff = now - TimeSpan.FromMinutes(1);
-                while (_recentWriteTimestamps.Count > 0 && _recentWriteTimestamps.Peek() < cutoff)
-                    _recentWriteTimestamps.Dequeue();
-            }
-
             var zone1 = Clv0001KeyboardPacketBuilder.BuildRgbColorInput(
                 Clv0001KeyboardPacketBuilder.Zone1SubCommand,
                 quantized.R, quantized.G, quantized.B);
-            _ = _channel.WriteKeyboardInput(Clv0001KeyboardPacketBuilder.KeyboardCommandId, zone1);
+            var writeResult = _channel.WriteKeyboardInput(Clv0001KeyboardPacketBuilder.KeyboardCommandId, zone1);
+            if (!writeResult.Succeeded)
+            {
+                HandleWriteFailure(now, writeResult);
+                return false;
+            }
 
             if (allZones)
             {
                 var all = Clv0001KeyboardPacketBuilder.BuildRgbColorInput(
                     Clv0001KeyboardPacketBuilder.AllZonesSubCommand,
                     quantized.R, quantized.G, quantized.B);
-                _ = _channel.WriteKeyboardInput(Clv0001KeyboardPacketBuilder.KeyboardCommandId, all);
+                var allResult = _channel.WriteKeyboardInput(Clv0001KeyboardPacketBuilder.KeyboardCommandId, all);
+                if (!allResult.Succeeded)
+                {
+                    HandleWriteFailure(now, allResult);
+                    return false;
+                }
+            }
+
+            lock (_gate)
+            {
+                _lastSentRgb = quantized;
+                _lastWriteUtc = now;
+                _consecutiveWriteFailures = 0;
+                _backoffUntilUtc = null;
+                _recentWriteTimestamps.Enqueue(now);
+                var cutoff = now - TimeSpan.FromMinutes(1);
+                while (_recentWriteTimestamps.Count > 0 && _recentWriteTimestamps.Peek() < cutoff)
+                    _recentWriteTimestamps.Dequeue();
             }
 
             Interlocked.Increment(ref _writesSentCount);
@@ -527,6 +593,32 @@ public sealed class KeyboardLightingEngine : IKeyboardLightingEngine
             if (acquired)
                 _ecBusLock!.Release();
         }
+    }
+
+    private void HandleWriteFailure(DateTimeOffset now, Clv0001IoctlResult result)
+    {
+        bool shouldLog;
+        int failures;
+        int generation;
+        bool stopNow;
+        lock (_gate)
+        {
+            _consecutiveWriteFailures++;
+            failures = _consecutiveWriteFailures;
+            generation = _loopGeneration;
+            var delayMs = Math.Min(2000, 250 * (1 << Math.Min(failures - 1, 3)));
+            _backoffUntilUtc = now.AddMilliseconds(delayMs);
+            shouldLog = failures == 1 || _lastErrorLogUtc is null || now - _lastErrorLogUtc.Value >= ErrorLogCooldown;
+            if (shouldLog)
+                _lastErrorLogUtc = now;
+            stopNow = result.Status == Clv0001ProviderStatus.AccessDenied || failures >= MaxConsecutiveWriteFailures;
+        }
+
+        if (shouldLog)
+            LogModeEvent(ControlAction.Failed, "Active effect", "Backoff", $"Keyboard EC write failed (#{failures}, {result.Status}): {result.Message}");
+
+        if (stopNow)
+            StopEffectFromLoop(generation, $"Stopped automatically after {(result.Status == Clv0001ProviderStatus.AccessDenied ? "AccessDenied" : $"{failures} consecutive write failures")}.");
     }
 
     private TimeSpan EffectiveInterval(KeyboardEffectSpeed speed) =>
@@ -549,7 +641,7 @@ public sealed class KeyboardLightingEngine : IKeyboardLightingEngine
             {
                 if (!_isKeyboardUnlocked())
                 {
-                    StopEffect();
+                    StopEffectFromLoop(generation, "Stopped automatically because Keyboard Control was locked.");
                     return;
                 }
 
@@ -559,7 +651,7 @@ public sealed class KeyboardLightingEngine : IKeyboardLightingEngine
                 bool allZones;
                 lock (_gate)
                 {
-                    if (_loopGeneration != generation)
+                    if (_loopGeneration != generation || _activeMode == KeyboardEffectMode.Static)
                         return;
                     paused = _isSystemPaused || _isSuspendedZeroBrightness || _isPausedForBattery || _isDisplayOff;
                     speed = _speed;
@@ -660,15 +752,26 @@ public sealed class KeyboardLightingEngine : IKeyboardLightingEngine
             (byte)Math.Round(from.B + (to.B - from.B) * t));
     }
 
-    private static void CancelQuietly(CancellationTokenSource? cts)
+    private static void RetireLoop(CancellationTokenSource? cts, Task? loopTask)
     {
         if (cts is null)
             return;
 
         try { cts.Cancel(); }
         catch (ObjectDisposedException) { }
-        try { cts.Dispose(); }
-        catch (ObjectDisposedException) { }
+
+        if (loopTask is null || loopTask.IsCompleted)
+        {
+            try { cts.Dispose(); }
+            catch (ObjectDisposedException) { }
+            return;
+        }
+
+        _ = loopTask.ContinueWith(_ =>
+        {
+            try { cts.Dispose(); }
+            catch (ObjectDisposedException) { }
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     public void Dispose()

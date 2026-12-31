@@ -16,6 +16,7 @@ public interface ICpuPowerTuningService
 public sealed class Clv0001CpuPowerTuningService : ICpuPowerTuningService
 {
     public const int DefaultShutdownWaitTimeoutMs = 1500;
+    public const int MaxQueuedOperations = 32;
 
     private readonly IClv0001SystemControlChannel _channel;
     private readonly IControlAuditLog _auditLog;
@@ -25,6 +26,7 @@ public sealed class Clv0001CpuPowerTuningService : ICpuPowerTuningService
     private readonly object _queueGate = new();
     private readonly SemaphoreSlim _writeSemaphore = new(1, 1);
     private Task _operationTail = Task.CompletedTask;
+    private int _queuedOperations;
     private int _inFlightWriteCount;
     private int _isExiting;
     private CpuPowerLimitsState _currentState = CpuPowerLimitsState.EcDefault;
@@ -215,6 +217,10 @@ public sealed class Clv0001CpuPowerTuningService : ICpuPowerTuningService
             if (Volatile.Read(ref _isExiting) != 0)
                 return Task.FromResult(new SystemControlOperationResult(false, "Shutdown in progress; CPU power write skipped."));
 
+            if (_queuedOperations >= MaxQueuedOperations)
+                return Task.FromResult(new SystemControlOperationResult(false, "CPU power queue busy; try again shortly."));
+
+            _queuedOperations++;
             Interlocked.Increment(ref _inFlightWriteCount);
             var next = _operationTail.ContinueWith(_ =>
             {
@@ -241,6 +247,8 @@ public sealed class Clv0001CpuPowerTuningService : ICpuPowerTuningService
                 finally
                 {
                     Interlocked.Decrement(ref _inFlightWriteCount);
+                    lock (_queueGate)
+                        _queuedOperations--;
                 }
             }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
             _operationTail = next.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);

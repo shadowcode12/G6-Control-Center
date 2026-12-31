@@ -1,11 +1,11 @@
 ; Inno Setup 6 installer script for G6 Control Center
 ; Build via: scripts\build-installer.ps1
 ; Preprocessor defines (optional overrides):
-;   /DAppVersion=3.5.1
+;   /DAppVersion=3.5.4
 ;   /DPublishDir=D:\path\to\publish\win-x64
 
 #ifndef AppVersion
-  #define AppVersion "3.5.1"
+  #define AppVersion "3.5.4"
 #endif
 
 #ifndef PublishDir
@@ -55,6 +55,10 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Dirs]
+; Pre-create Admin-only writable ProgramData directory to eliminate first-run pre-creation races (L2)
+Name: "{commonappdata}\G6ControlCenter"; Permissions: system-full admins-full users-readexec
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

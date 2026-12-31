@@ -123,10 +123,33 @@ public static class SafeLocalFileGuard
 
             return false;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return false;
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // Fail closed: if attributes cannot be inspected, treat path as unsafe.
+            return true;
+        }
+    }
+
+    public static void SafeDeleteIfExists(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        var fullPath = Path.GetFullPath(path);
+        if (HasReparsePoint(fullPath))
+            throw new IOException($"Refusing to delete reparse point / symbolic link path: {fullPath}");
+
+        try
+        {
+            if (File.Exists(fullPath))
+                File.Delete(fullPath);
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
     }
 
     public static void ThrowIfReparsePoint(string path)
@@ -172,18 +195,22 @@ public static class SafeLocalFileGuard
             throw new IOException($"Refusing to overwrite reparse point: {fullPath}");
 
         var tempPath = $"{fullPath}.{Guid.NewGuid():N}.tmp";
-        var bytes = (encoding ?? new UTF8Encoding(false)).GetBytes(content);
+        var effectiveEncoding = encoding ?? new UTF8Encoding(false);
+        var preamble = effectiveEncoding.GetPreamble();
+        var bytes = effectiveEncoding.GetBytes(content);
         try
         {
             using (var handle = OpenSafeHandle(tempPath, GenericWrite, CreateNew))
             using (var stream = new FileStream(handle, FileAccess.Write, bufferSize: 4096, isAsync: false))
             {
+                if (preamble.Length > 0)
+                    stream.Write(preamble, 0, preamble.Length);
                 stream.Write(bytes, 0, bytes.Length);
                 stream.Flush();
             }
 
-            if (File.Exists(fullPath) && (File.GetAttributes(fullPath) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException($"Refusing to overwrite reparse point: {fullPath}");
+            ThrowIfReparsePoint(dir);
+            ThrowIfReparsePoint(fullPath);
 
             File.Move(tempPath, fullPath, overwrite: true);
         }
@@ -191,8 +218,7 @@ public static class SafeLocalFileGuard
         {
             try
             {
-                if (File.Exists(tempPath) && (File.GetAttributes(tempPath) & FileAttributes.ReparsePoint) == 0)
-                    File.Delete(tempPath);
+                SafeDeleteIfExists(tempPath);
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -217,7 +243,10 @@ public static class SafeLocalFileGuard
             using var stream = new FileStream(handle, FileAccess.Read, bufferSize: 4096, isAsync: false);
             if (stream.Length > maxBytes)
             {
-                error = $"File exceeds max allowed size ({maxBytes} bytes).";
+                var limitLabel = maxBytes >= 1024 && maxBytes % 1024 == 0
+                    ? $"{maxBytes / 1024} KB"
+                    : $"{maxBytes} bytes";
+                error = $"File exceeds max allowed size ({limitLabel}).";
                 return false;
             }
 

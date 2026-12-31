@@ -87,12 +87,8 @@ public sealed class JsonOptimizerConfigService : IOptimizerConfigService
                 UncheckedApps = ConfigValidator.SanitizeProcessList(config.UncheckedApps, out _)
             };
 
-            var dir = Path.GetDirectoryName(ConfigPath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
             var json = JsonSerializer.Serialize(sanitized, JsonOptions);
-            File.WriteAllText(ConfigPath, json);
+            SafeLocalFileGuard.SafeWriteAllTextAtomic(ConfigPath, json);
         }
         catch
         {

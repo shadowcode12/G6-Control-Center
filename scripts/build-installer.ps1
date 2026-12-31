@@ -50,7 +50,7 @@ function Get-AppVersion {
         }
     }
 
-    return "3.5.1"
+    return "3.5.4"
 }
 
 # 1. Locate Inno Setup Compiler (ISCC.exe)
