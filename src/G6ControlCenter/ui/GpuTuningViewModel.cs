@@ -160,6 +160,17 @@ public sealed class GpuTuningViewModel : ObservableObject, IDisposable
 
         try
         {
+            if (_service.HasPendingHardwareReset)
+            {
+                var flushed = await _service.FlushPendingResetIfAwakeAsync();
+                if (!flushed.Success && _service.HasPendingHardwareReset)
+                {
+                    StatusMessage = flushed.Message;
+                    NotifyState();
+                    return;
+                }
+            }
+
             var probe = await _service.ProbeOffsetSupportAsync();
             if (!IsNvidiaAvailable)
                 return;

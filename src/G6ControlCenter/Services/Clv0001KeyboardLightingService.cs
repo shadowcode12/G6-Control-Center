@@ -21,7 +21,9 @@ public sealed class Clv0001KeyboardLightingService : IKeyboardLightingService
     private readonly IControlAuditLog _auditLog;
     private readonly Func<bool> _isUnlocked;
     private readonly object _gate = new();
+    private const int MaxQueuedOperations = 32;
     private readonly object _queueGate = new();
+    private int _queuedOperations;
     private Task _operationTail = Task.CompletedTask;
     private KeyboardLightingState _currentState = KeyboardLightingState.Default;
     private string _statusMessage = "Keyboard lighting ready (unlock hardware control to apply changes).";
@@ -254,14 +256,26 @@ public sealed class Clv0001KeyboardLightingService : IKeyboardLightingService
     {
         lock (_queueGate)
         {
+            if (_queuedOperations >= MaxQueuedOperations)
+                return Task.FromResult(new SystemControlOperationResult(false, "Keyboard lighting queue busy; try again shortly."));
+
+            _queuedOperations++;
             var next = _operationTail.ContinueWith(_ =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                SystemControlOperationResult result;
-                lock (_gate)
-                    result = operation();
-                StateChanged?.Invoke(this, EventArgs.Empty);
-                return result;
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    SystemControlOperationResult result;
+                    lock (_gate)
+                        result = operation();
+                    StateChanged?.Invoke(this, EventArgs.Empty);
+                    return result;
+                }
+                finally
+                {
+                    lock (_queueGate)
+                        _queuedOperations--;
+                }
             }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
             _operationTail = next.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
             return next;

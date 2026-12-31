@@ -11,7 +11,9 @@ namespace G6ControlCenter.Services;
 /// </summary>
 public sealed class SmartAutoApplyQueue : IDisposable
 {
-    private readonly Channel<SmartAutoApplyRequest> _channel;
+    private readonly object _pendingGate = new();
+    private SmartAutoApplyRequest? _pendingMerged;
+    private readonly Channel<byte> _signal;
     private readonly Func<SmartAutoApplyRequest, CancellationToken, Task> _applyHandler;
     private readonly Func<bool> _isManuallyPaused;
     private readonly SemaphoreSlim _sharedWriteGate;
@@ -33,7 +35,7 @@ public sealed class SmartAutoApplyQueue : IDisposable
         _isManuallyPaused = isManuallyPaused ?? throw new ArgumentNullException(nameof(isManuallyPaused));
         _sharedWriteGate = sharedWriteGate ?? new SemaphoreSlim(1, 1);
         _ownsWriteGate = sharedWriteGate is null;
-        _channel = Channel.CreateBounded<SmartAutoApplyRequest>(new BoundedChannelOptions(1)
+        _signal = Channel.CreateBounded<byte>(new BoundedChannelOptions(1)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
             SingleReader = true,
@@ -46,21 +48,53 @@ public sealed class SmartAutoApplyQueue : IDisposable
     public int AppliedCount => Volatile.Read(ref _appliedCount);
     public int SkippedPausedCount => Volatile.Read(ref _skippedPausedCount);
 
+    /// <summary>
+    /// Enqueues the latest decision while OR-merging unapplied delta flags (tier, fan floor, refresh rate)
+    /// so a newer non-tier transition never drops a pending tier change.
+    /// </summary>
     public bool Enqueue(SmartAutoApplyRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (_disposed || Volatile.Read(ref _stopped) != 0)
             return false;
 
+        lock (_pendingGate)
+        {
+            if (_pendingMerged is { } existing)
+            {
+                var mergedTier = existing.Decision.IsTierTransition || request.Decision.IsTierTransition;
+                var mergedFan = existing.Decision.IsFanFloorTransition || request.Decision.IsFanFloorTransition;
+                var mergedHz = existing.Decision.ShouldSwitchRefreshRate || request.Decision.ShouldSwitchRefreshRate;
+                var mergedTargetHz = mergedHz
+                    ? (request.Decision.ShouldSwitchRefreshRate
+                        ? request.Decision.TargetRefreshRateHz
+                        : existing.Decision.TargetRefreshRateHz)
+                    : null;
+
+                var mergedDecision = request.Decision with
+                {
+                    IsTierTransition = mergedTier,
+                    IsFanFloorTransition = mergedFan,
+                    ShouldSwitchRefreshRate = mergedHz,
+                    TargetRefreshRateHz = mergedTargetHz
+                };
+                _pendingMerged = new SmartAutoApplyRequest(mergedDecision, request.Snapshot, request.CreatedAtUtc);
+            }
+            else
+            {
+                _pendingMerged = request;
+            }
+        }
+
         Interlocked.Increment(ref _enqueuedCount);
-        return _channel.Writer.TryWrite(request);
+        return _signal.Writer.TryWrite(1);
     }
 
     /// <summary>Stops accepting new items, cancels pending wait, and awaits the consumer within the bounded timeout.</summary>
     public async Task<bool> StopAndWaitAsync(TimeSpan timeout)
     {
         Interlocked.Exchange(ref _stopped, 1);
-        _channel.Writer.TryComplete();
+        _signal.Writer.TryComplete();
         _cts.Cancel();
 
         try
@@ -83,7 +117,11 @@ public sealed class SmartAutoApplyQueue : IDisposable
         var deadline = DateTimeOffset.UtcNow + timeout;
         while (DateTimeOffset.UtcNow < deadline)
         {
-            if (_channel.Reader.Count == 0 && Volatile.Read(ref _appliedCount) + Volatile.Read(ref _skippedPausedCount) > 0)
+            bool hasPending;
+            lock (_pendingGate)
+                hasPending = _pendingMerged is not null;
+
+            if (!hasPending && _signal.Reader.Count == 0 && Volatile.Read(ref _appliedCount) + Volatile.Read(ref _skippedPausedCount) > 0)
                 return;
             await Task.Delay(10).ConfigureAwait(false);
         }
@@ -93,8 +131,18 @@ public sealed class SmartAutoApplyQueue : IDisposable
     {
         try
         {
-            await foreach (var request in _channel.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
+            await foreach (var _ in _signal.Reader.ReadAllAsync(cancellationToken).ConfigureAwait(false))
             {
+                SmartAutoApplyRequest? request;
+                lock (_pendingGate)
+                {
+                    request = _pendingMerged;
+                    _pendingMerged = null;
+                }
+
+                if (request is null)
+                    continue;
+
                 if (request.Decision.IsPaused || _isManuallyPaused())
                 {
                     Interlocked.Increment(ref _skippedPausedCount);
@@ -147,7 +195,7 @@ public sealed class SmartAutoApplyQueue : IDisposable
             return;
         _disposed = true;
         Interlocked.Exchange(ref _stopped, 1);
-        _channel.Writer.TryComplete();
+        _signal.Writer.TryComplete();
         _cts.Cancel();
         try { _consumerTask.Wait(TimeSpan.FromMilliseconds(250)); } catch { }
         _cts.Dispose();

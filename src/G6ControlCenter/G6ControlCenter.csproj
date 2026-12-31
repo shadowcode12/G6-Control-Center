@@ -8,9 +8,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>G6ControlCenter</AssemblyName>
     <RootNamespace>G6ControlCenter</RootNamespace>
-    <Version>3.3.0</Version>
+    <Version>3.5.1</Version>
     <Platforms>x64</Platforms>
     <PlatformTarget>x64</PlatformTarget>
+    <StartupHookSupport>false</StartupHookSupport>
   </PropertyGroup>
 
   <ItemGroup>

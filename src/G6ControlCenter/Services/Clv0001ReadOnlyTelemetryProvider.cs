@@ -64,6 +64,7 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
     }
 
     bool IClv0001SystemControlChannel.HasWriteAccess => ((IClv0001FanControlChannel)this).HasWriteAccess;
+    string? IClv0001SystemControlChannel.WriteBlockReason => _writeBlockReason;
     public SemaphoreSlim EcBusLock => _ecBusLock;
     SemaphoreSlim? IClv0001SystemControlChannel.EcBusLock => _ecBusLock;
 
@@ -187,6 +188,14 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
         if (_writeBlockReason is not null)
             return new Clv0001IoctlResult(Clv0001ProviderStatus.Unavailable, _writeBlockReason);
 
+        return WriteSystemCommandUnchecked(subCommand, arguments);
+    }
+
+    Clv0001IoctlResult IClv0001SystemControlChannel.WriteRecoveryDgpuOn() =>
+        WriteSystemCommandUnchecked(Clv0001SystemControlPacketBuilder.SetDgpuPowerSubCommand, [0x01]);
+
+    private Clv0001IoctlResult WriteSystemCommandUnchecked(byte subCommand, ReadOnlySpan<byte> arguments)
+    {
         var input = Clv0001SystemControlPacketBuilder.BuildWriteSystemCommandInput(subCommand, arguments);
         if (!Clv0001SystemControlPacketBuilder.IsAllowedWriteInput(
                 Clv0001SystemControlPacketBuilder.SystemControlCommandId, input))
@@ -564,12 +573,11 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(DiagnosticPath)!);
-            File.AppendAllText(
+            SafeLocalFileGuard.SafeAppendAllText(
                 DiagnosticPath,
                 $"[{DateTimeOffset.Now:O}] CLV0001 Read-Only Telemetry · {status}: {message}{Environment.NewLine}");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
         {
             Trace.WriteLine($"Could not write CLV0001 provider state to the diagnostic log: {ex.Message}");
         }

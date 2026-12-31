@@ -9,31 +9,45 @@ public sealed record SavedFanSettings(Clv0001FanMode Mode, int IncrementPercent,
 
 public sealed record SavedCpuPowerSettings(int Pl1Watts, int Pl2Watts, int Pl4Watts);
 
-public sealed record StartupProfile(bool RestoreOnStartup = false, SavedFanSettings? Fan = null, SavedCpuPowerSettings? CpuPower = null);
+public sealed record SavedCpuTuningSettings(CpuTurboBoostMode TurboBoostMode, int Epp, int MaxProcessorStatePercent);
+
+public sealed record SavedGpuTuningSettings(int CoreOffsetMHz, int MemoryOffsetMHz, int MaxClockLockMHz, int? PowerLimitWatts = null);
+
+public sealed record StartupProfile(
+    bool RestoreOnStartup = false,
+    SavedFanSettings? Fan = null,
+    SavedCpuPowerSettings? CpuPower = null,
+    SavedCpuTuningSettings? CpuTuning = null,
+    SavedGpuTuningSettings? GpuTuning = null,
+    byte? OemPowerModeIndex = null,
+    bool DgpuDisabled = false);
 
 /// <summary>
-/// Remembers the fan and CPU power overrides that are active so they can be applied again
-/// after a restart or sleep. Returning to the EC default removes the saved entry, except
-/// while <see cref="Suspended"/> is set for the revert that runs on exit.
+/// Remembers the user's last tuning and hardware selections (dGPU OFF, fans, CPU power limits,
+/// CPU Turbo/EPP/Max State, GPU tuning, and OEM power mode) so they are re-applied automatically
+/// after restart, cold boot, or sleep. Explicit reset clears the saved entry; exit revert runs
+/// while <see cref="Suspended"/> is set so saved choices survive shutdown.
 /// </summary>
 public sealed class StartupProfileService
 {
+    private const int MaxStartupProfileBytes = 256 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = ConfigValidator.CreateSafeJsonOptions();
 
     private readonly string _path;
+    private readonly bool _useProtectedAcl;
     private readonly IControlAuditLog? _auditLog;
     private readonly object _gate = new();
     private StartupProfile _current;
     private bool _fanActive;
     private bool _cpuActive;
+    private bool _cpuTuningActive;
+    private bool _gpuTuningActive;
 
     public StartupProfileService(string? path = null, IControlAuditLog? auditLog = null)
     {
         _auditLog = auditLog;
-        _path = path ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "G6ControlCenter",
-            "startup-profile.json");
+        _useProtectedAcl = path is null;
+        _path = path ?? SafeLocalFileGuard.ProtectedStartupProfilePath;
         _current = Load();
     }
 
@@ -45,6 +59,90 @@ public sealed class StartupProfileService
     public StartupProfile Current { get { lock (_gate) return _current; } }
 
     public void SetRestoreOnStartup(bool enabled) => Update(p => p with { RestoreOnStartup = enabled });
+
+    public void TrackDgpuDisabled(bool disabled)
+    {
+        if (Suspended || Restoring)
+            return;
+
+        Update(p => p with { DgpuDisabled = disabled });
+    }
+
+    public void TrackOemPowerMode(byte? modeIndex)
+    {
+        if (Suspended || Restoring)
+            return;
+
+        if (modeIndex is byte idx && idx > 3)
+            return;
+
+        Update(p => p with { OemPowerModeIndex = modeIndex });
+    }
+
+    public void TrackCpuTuning(CpuTuningState state)
+    {
+        if (Suspended)
+            return;
+
+        if (state.HasSessionOverride)
+        {
+            _cpuTuningActive = true;
+            if (Restoring)
+                return;
+
+            Update(p => p with
+            {
+                CpuTuning = new SavedCpuTuningSettings(
+                    state.TurboBoostMode,
+                    WindowsCpuTuningService.ClampEpp(state.Epp),
+                    WindowsCpuTuningService.ClampMaxProcessorState(state.MaxProcessorStatePercent))
+            });
+        }
+        else if (_cpuTuningActive)
+        {
+            _cpuTuningActive = false;
+            Update(p => p with { CpuTuning = null });
+        }
+    }
+
+    public void TrackGpuTuning(GpuTuningState state)
+    {
+        if (Suspended)
+            return;
+
+        if (state.HasSessionOverride)
+        {
+            _gpuTuningActive = true;
+            if (Restoring)
+                return;
+
+            Update(p => p with
+            {
+                GpuTuning = new SavedGpuTuningSettings(
+                    state.CoreOffsetMHz,
+                    state.MemoryOffsetMHz,
+                    state.MaxClockLockMHz,
+                    state.PowerLimit.IsAdjustable ? state.PowerLimit.CurrentWatts : null)
+            });
+        }
+        else if (_gpuTuningActive)
+        {
+            _gpuTuningActive = false;
+            Update(p => p with { GpuTuning = null });
+        }
+    }
+
+    public void ClearAllSavedOverrides()
+    {
+        if (Suspended)
+            return;
+
+        _fanActive = false;
+        _cpuActive = false;
+        _cpuTuningActive = false;
+        _gpuTuningActive = false;
+        Update(p => new StartupProfile(RestoreOnStartup: p.RestoreOnStartup));
+    }
 
     public void TrackFan(IClv0001FanControlService fan)
     {
@@ -98,12 +196,12 @@ public sealed class StartupProfileService
 
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-                var temp = _path + ".tmp";
-                File.WriteAllText(temp, JsonSerializer.Serialize(next, JsonOptions));
-                File.Move(temp, _path, overwrite: true);
+                SafeLocalFileGuard.SafeWriteAllTextAtomic(
+                    _path,
+                    JsonSerializer.Serialize(next, JsonOptions),
+                    applyAdminOnlyWriteAcl: _useProtectedAcl);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
             {
                 // Saving is best-effort and must never block a hardware control.
             }
@@ -114,20 +212,21 @@ public sealed class StartupProfileService
     {
         try
         {
+            // Fresh install (no profile yet): remember and restore user selections by default.
             if (!File.Exists(_path))
-                return new StartupProfile();
+                return new StartupProfile(RestoreOnStartup: true);
 
-            if (!ConfigValidator.TryReadSafeJsonText(_path, out var json, out var readError))
+            if (!SafeLocalFileGuard.TryReadSafeText(_path, MaxStartupProfileBytes, out var json, out var readError))
             {
                 ConfigValidator.LogConfigWarning(_auditLog, "startup-profile.json", readError ?? "Startup profile rejected.");
-                return new StartupProfile();
+                return new StartupProfile(RestoreOnStartup: false);
             }
 
             var parsed = JsonSerializer.Deserialize<StartupProfile>(json, JsonOptions);
             if (parsed is null)
             {
                 ConfigValidator.LogConfigWarning(_auditLog, "startup-profile.json", "Startup profile deserialized to null; using defaults.");
-                return new StartupProfile();
+                return new StartupProfile(RestoreOnStartup: false);
             }
 
             return SanitizeProfile(parsed);
@@ -135,7 +234,7 @@ public sealed class StartupProfileService
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
         {
             ConfigValidator.LogConfigWarning(_auditLog, "startup-profile.json", $"Malformed startup profile ({ex.GetType().Name}); using defaults.");
-            return new StartupProfile();
+            return new StartupProfile(RestoreOnStartup: false);
         }
     }
 
@@ -200,6 +299,53 @@ public sealed class StartupProfileService
             }
         }
 
-        return new StartupProfile(profile.RestoreOnStartup, safeFan, safeCpu);
+        SavedCpuTuningSettings? safeCpuTuning = null;
+        if (profile.CpuTuning is { } tune)
+        {
+            var mode = WindowsCpuTuningService.ValidateTurboBoostMode(tune.TurboBoostMode, out _)
+                ? tune.TurboBoostMode
+                : WindowsCpuTuningService.DefaultTurboBoostMode;
+            var epp = WindowsCpuTuningService.ClampEpp(tune.Epp);
+            var maxState = WindowsCpuTuningService.ClampMaxProcessorState(tune.MaxProcessorStatePercent);
+            if (mode != tune.TurboBoostMode || epp != tune.Epp || maxState != tune.MaxProcessorStatePercent)
+            {
+                ConfigValidator.LogConfigWarning(
+                    _auditLog,
+                    "startup-profile.json",
+                    "Clamped saved Windows CPU tuning settings to safe bounds.");
+            }
+            safeCpuTuning = new SavedCpuTuningSettings(mode, epp, maxState);
+        }
+
+        SavedGpuTuningSettings? safeGpuTuning = null;
+        if (profile.GpuTuning is { } gpu)
+        {
+            var core = Math.Clamp(gpu.CoreOffsetMHz, NvmlGpuTuningService.MinCoreOffsetMHz, NvmlGpuTuningService.MaxCoreOffsetMHz);
+            var mem = Math.Clamp(gpu.MemoryOffsetMHz, NvmlGpuTuningService.MinMemoryOffsetMHz, NvmlGpuTuningService.MaxMemoryOffsetMHz);
+            var lockMhz = gpu.MaxClockLockMHz == 0
+                ? 0
+                : Math.Clamp(gpu.MaxClockLockMHz, NvmlGpuTuningService.MinClockLockMHz, NvmlGpuTuningService.MaxClockLockMHz);
+            if (core != gpu.CoreOffsetMHz || mem != gpu.MemoryOffsetMHz || lockMhz != gpu.MaxClockLockMHz)
+            {
+                ConfigValidator.LogConfigWarning(
+                    _auditLog,
+                    "startup-profile.json",
+                    "Clamped saved GPU tuning settings to safe bounds.");
+            }
+            safeGpuTuning = new SavedGpuTuningSettings(core, mem, lockMhz, gpu.PowerLimitWatts);
+        }
+
+        byte? safeOemMode = profile.OemPowerModeIndex is byte oem && oem <= 3 ? oem : null;
+        if (profile.OemPowerModeIndex.HasValue && safeOemMode is null)
+            ConfigValidator.LogConfigWarning(_auditLog, "startup-profile.json", $"Dropped invalid saved OEM power mode '{profile.OemPowerModeIndex}'.");
+
+        return new StartupProfile(
+            profile.RestoreOnStartup,
+            safeFan,
+            safeCpu,
+            safeCpuTuning,
+            safeGpuTuning,
+            safeOemMode,
+            profile.DgpuDisabled);
     }
 }

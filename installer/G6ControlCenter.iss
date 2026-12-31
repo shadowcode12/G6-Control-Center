@@ -1,11 +1,11 @@
 ; Inno Setup 6 installer script for G6 Control Center
 ; Build via: scripts\build-installer.ps1
 ; Preprocessor defines (optional overrides):
-;   /DAppVersion=3.3.0
+;   /DAppVersion=3.5.1
 ;   /DPublishDir=D:\path\to\publish\win-x64
 
 #ifndef AppVersion
-  #define AppVersion "3.3.0"
+  #define AppVersion "3.5.1"
 #endif
 
 #ifndef PublishDir
@@ -69,3 +69,20 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""{#MyStartupTaskName}"
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent shellexec
+
+[Code]
+function InitializeUninstall(): Boolean;
+var
+  DgpuOffFlag: String;
+begin
+  Result := True;
+  DgpuOffFlag := ExpandConstant('{commonappdata}\G6ControlCenter\dgpu-off-state.flag');
+  if FileExists(DgpuOffFlag) then
+  begin
+    Result := MsgBox(
+      'G6 Control Center recorded that the dedicated GPU (RTX 4060) is currently turned OFF.' + #13#10 + #13#10 +
+      'Please open G6 Control Center and turn dGPU ON before uninstalling so the GPU helper device (NVPCF) and hardware power state are restored.' + #13#10 + #13#10 +
+      'Continue uninstalling anyway?',
+      mbConfirmation, MB_YESNO) = IDYES;
+  end;
+end;

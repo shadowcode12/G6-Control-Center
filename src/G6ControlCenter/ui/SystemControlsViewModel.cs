@@ -74,6 +74,7 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
     private string _cpuTuningStatus = "Windows CPU tuning ready (unlock CPU Power to apply).";
 
     public event EventHandler? ManualChangeOccurred;
+    public event EventHandler<byte>? OemPowerModeApplied;
 
     public SystemControlsViewModel(
         IBatteryChargeControlService batteryService,
@@ -860,6 +861,8 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         {
             var result = await _powerModeService.SetModeAsync(SelectedOemPowerMode.Index);
             OemPowerModeStatus = result.Message;
+            if (result.Succeeded)
+                OemPowerModeApplied?.Invoke(this, SelectedOemPowerMode.Index);
             SyncOemPowerModeOptions();
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentOutOfRangeException or System.IO.IOException or UnauthorizedAccessException)
@@ -1399,6 +1402,7 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
     }
 
     public bool HasCpuPowerOverride => _cpuPowerService?.HasPendingOrActiveOverride ?? false;
+    public bool HasCpuTuningOverride => _cpuTuningService?.HasSessionOverride ?? false;
 
     public async Task<bool> AutoRevertCpuPowerOnShutdownAsync()
     {
@@ -1408,6 +1412,17 @@ public sealed class SystemControlsViewModel : ObservableObject, IDisposable
         var result = await _cpuPowerService.AutoRevertOnShutdownAsync();
         CpuPowerStatus = result.Message;
         OnPropertyChanged(nameof(CpuPowerDiagnosticSummary));
+        return result.Succeeded;
+    }
+
+    public async Task<bool> AutoRevertCpuPowerTuningOnShutdownAsync()
+    {
+        if (_cpuTuningService is null)
+            return true;
+
+        var result = await _cpuTuningService.AutoRevertOnShutdownAsync();
+        CpuTuningStatus = result.Message;
+        OnPropertyChanged(nameof(CpuTuningDiagnosticSummary));
         return result.Succeeded;
     }
 

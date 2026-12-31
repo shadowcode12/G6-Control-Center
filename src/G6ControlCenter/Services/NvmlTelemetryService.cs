@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -54,6 +55,9 @@ public sealed class NvmlTelemetryService : IDisposable
     private NvmlDeviceGetPowerManagementLimitDelegate? _getPowerManagementLimit;
     private NvmlDeviceGetMemoryInfoDelegate? _getMemoryInfo;
     private NvmlDeviceGetClockInfoDelegate? _getClockInfo;
+    private NvmlDeviceGetRunningProcessesDelegate? _getGraphicsRunningProcesses;
+    private NvmlDeviceGetRunningProcessesDelegate? _getComputeRunningProcesses;
+    private const int NvmlErrorInsufficientSize = 7;
 
     public NvmlTelemetryService(Func<string?>? nvmlPathResolver = null)
     {
@@ -258,6 +262,68 @@ public sealed class NvmlTelemetryService : IDisposable
     }
 
     /// <summary>
+    /// Returns unique names of other processes holding a graphics or compute context on the dGPU.
+    /// Returns an empty list if NVML is unavailable, asleep, or does not expose the query.
+    /// </summary>
+    public IReadOnlyList<string> GetActiveProcessNames()
+    {
+        lock (_gate)
+        {
+            if (_disposed || !_initialized || _deviceHandle == nint.Zero)
+                return [];
+
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            CollectRunningProcessNamesLocked(_getGraphicsRunningProcesses, names);
+            CollectRunningProcessNamesLocked(_getComputeRunningProcesses, names);
+            return names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
+        }
+    }
+
+    private void CollectRunningProcessNamesLocked(NvmlDeviceGetRunningProcessesDelegate? query, HashSet<string> names)
+    {
+        if (query is null || _deviceHandle == nint.Zero)
+            return;
+
+        try
+        {
+            uint count = 32;
+            var buffer = new NvmlProcessInfo[count];
+            var rc = query(_deviceHandle, ref count, buffer);
+            if (rc == NvmlErrorInsufficientSize && count is > 0 and <= 512)
+            {
+                buffer = new NvmlProcessInfo[count];
+                rc = query(_deviceHandle, ref count, buffer);
+            }
+
+            if (rc != NvmlSuccess || count == 0)
+                return;
+
+            var ownPid = Environment.ProcessId;
+            var limit = Math.Min((int)count, buffer.Length);
+            for (var i = 0; i < limit; i++)
+            {
+                var pid = buffer[i].Pid;
+                if (pid == 0 || pid == 4 || pid == (uint)ownPid)
+                    continue;
+                try
+                {
+                    using var proc = Process.GetProcessById(checked((int)pid));
+                    if (!string.IsNullOrWhiteSpace(proc.ProcessName))
+                        names.Add(proc.ProcessName);
+                }
+                catch
+                {
+                    // Process exited or access denied.
+                }
+            }
+        }
+        catch
+        {
+            // Optional diagnostic query must never break dGPU control.
+        }
+    }
+
+    /// <summary>
     /// Cleanly shuts down the active NVML session (e.g., when dGPU enters D3/HardwareGated or system suspends).
     /// </summary>
     public void Shutdown()
@@ -292,6 +358,8 @@ public sealed class NvmlTelemetryService : IDisposable
             _getPowerManagementLimit = null;
             _getMemoryInfo = null;
             _getClockInfo = null;
+            _getGraphicsRunningProcesses = null;
+            _getComputeRunningProcesses = null;
         }
     }
 
@@ -329,6 +397,8 @@ public sealed class NvmlTelemetryService : IDisposable
             _getPowerManagementLimit = TryBind<NvmlDeviceGetPowerManagementLimitDelegate>("nvmlDeviceGetPowerManagementLimit");
             _getMemoryInfo = TryBind<NvmlDeviceGetMemoryInfoDelegate>("nvmlDeviceGetMemoryInfo");
             _getClockInfo = TryBind<NvmlDeviceGetClockInfoDelegate>("nvmlDeviceGetClockInfo");
+            _getGraphicsRunningProcesses = TryBind<NvmlDeviceGetRunningProcessesDelegate>("nvmlDeviceGetGraphicsRunningProcesses_v3");
+            _getComputeRunningProcesses = TryBind<NvmlDeviceGetRunningProcessesDelegate>("nvmlDeviceGetComputeRunningProcesses_v3");
 
             if (_init is null || _shutdown is null || _getHandleByIndex is null || _getName is null)
             {
@@ -473,6 +543,18 @@ public sealed class NvmlTelemetryService : IDisposable
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int NvmlDeviceGetMemoryInfoDelegate(nint device, out NvmlMemory memory);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NvmlProcessInfo
+    {
+        public uint Pid;
+        public ulong UsedGpuMemory;
+        public uint GpuInstanceId;
+        public uint ComputeInstanceId;
+    }
+
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int NvmlDeviceGetClockInfoDelegate(nint device, int clockType, out uint clockMHz);
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate int NvmlDeviceGetRunningProcessesDelegate(nint device, ref uint infoCount, [Out] NvmlProcessInfo[] infos);
 }

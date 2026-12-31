@@ -49,6 +49,13 @@ public partial class MainWindow : Window
         _trayIcon.SmartAutoToggleRequested += (_, _) => DispatchIfAlive(() => _viewModel.SmartAutoEnabled = !_viewModel.SmartAutoEnabled);
         _trayIcon.ExitRequested += (_, _) => DispatchIfAlive(RequestFullExit);
 
+        _viewModel.ConfirmDgpuOff = activeApps =>
+            MessageBox.Show(
+                this,
+                $"The following app(s) are currently using the RTX 4060:\n\n{string.Join("\n", activeApps.Take(10))}\n\nTurning dGPU OFF may crash or close these apps. Continue?",
+                "Confirm dGPU OFF",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Warning) == MessageBoxResult.Yes;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.FanControl.PropertyChanged += OnFanControlPropertyChanged;
         Activated += (_, _) => _viewModel.SetWindowFocused(true);
@@ -123,6 +130,56 @@ public partial class MainWindow : Window
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool UnregisterPowerSettingNotification(nint handle);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShutdownBlockReasonCreate(nint hWnd, string pwszReason);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShutdownBlockReasonDestroy(nint hWnd);
+
+    /// <summary>
+    /// Runs bounded hardware auto-revert synchronously on a background thread during Windows shutdown/logoff
+    /// so Windows does not kill the process before fans, power limits, CPU tuning, or dGPU recover.
+    /// </summary>
+    public void RunSessionEndingRevertBounded(TimeSpan timeout)
+    {
+        if (_isClosed)
+            return;
+
+        _trayIcon.BeginTeardown();
+        App.MarkShutdownInProgress();
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        var blockCreated = false;
+        try
+        {
+            if (hwnd != nint.Zero)
+                blockCreated = ShutdownBlockReasonCreate(hwnd, "Restoring safe fan and power defaults…");
+
+            if (_viewModel.HasSessionOverride && _viewModel.FanControl.AutoRevertOnExit)
+            {
+                var task = Task.Run(() => _viewModel.RevertOverridesForSessionEndingAsync(timeout));
+                _ = task.Wait(timeout);
+            }
+
+            _viewModel.OsControls.RevertPendingDisplayOnShutdown();
+        }
+        catch (Exception ex)
+        {
+            App.LogLifecycleException("RunSessionEndingRevertBounded", ex);
+        }
+        finally
+        {
+            if (blockCreated && hwnd != nint.Zero)
+            {
+                try { _ = ShutdownBlockReasonDestroy(hwnd); }
+                catch { }
+            }
+            DisposeTrayIconSafely();
+        }
+    }
 
     public void RequestFullExit()
     {
