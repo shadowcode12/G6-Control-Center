@@ -92,12 +92,8 @@ public sealed class JsonSmartAutoConfigService : ISmartAutoConfigService
                 CustomEditingProcesses = ConfigValidator.SanitizeProcessList(config.CustomEditingProcesses, out _)
             };
 
-            var directory = Path.GetDirectoryName(ConfigPath);
-            if (!string.IsNullOrWhiteSpace(directory))
-                Directory.CreateDirectory(directory);
-
             var json = JsonSerializer.Serialize(sanitized, JsonOptions);
-            File.WriteAllText(ConfigPath, json);
+            SafeLocalFileGuard.SafeWriteAllTextAtomic(ConfigPath, json);
         }
         catch
         {

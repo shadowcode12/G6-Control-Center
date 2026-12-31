@@ -462,7 +462,7 @@ $lines.AddRange([string[]]$Report.Safety)
 $lines | Set-Content -LiteralPath $textPath -Encoding UTF8
 
 $zipPath = "$OutputDirectory.zip"
-if (Test-Path $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
+if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 Compress-Archive -Path (Join-Path $OutputDirectory "*") -DestinationPath $zipPath -Force
 
 Write-Host ""

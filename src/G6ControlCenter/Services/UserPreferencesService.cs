@@ -64,8 +64,10 @@ public sealed class JsonUserPreferencesService : IUserPreferencesService
 
         try
         {
-            var json = File.ReadAllText(_path);
-            loaded = JsonSerializer.Deserialize<UserPreferences>(json, JsonOptions) ?? new UserPreferences();
+            if (!SafeLocalFileGuard.TryReadSafeText(_path, 256 * 1024, out var json, out _))
+                loaded = new UserPreferences();
+            else
+                loaded = JsonSerializer.Deserialize<UserPreferences>(json, JsonOptions) ?? new UserPreferences();
         }
         catch (Exception ex) when (ex is JsonException or IOException or NotSupportedException or UnauthorizedAccessException)
         {
@@ -94,16 +96,10 @@ public sealed class JsonUserPreferencesService : IUserPreferencesService
 
         try
         {
-            var directory = Path.GetDirectoryName(_path);
-            if (!string.IsNullOrWhiteSpace(directory))
-                Directory.CreateDirectory(directory);
-
-            var tempPath = $"{_path}.{Guid.NewGuid():N}.tmp";
             var json = JsonSerializer.Serialize(snapshot, JsonOptions);
-            File.WriteAllText(tempPath, json);
-            File.Move(tempPath, _path, overwrite: true);
+            SafeLocalFileGuard.SafeWriteAllTextAtomic(_path, json);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             // Preference write failures must not block UI interactions or exit.
         }

@@ -28,27 +28,38 @@ public static class WindowsStartupRegistration
             !IsInProtectedFolder(exePath, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)))
             return false;
 
-        var xmlPath = Path.Combine(Path.GetTempPath(), $"g6cc-task-{Guid.NewGuid():N}.xml");
+        var xmlPath = BuildTaskXmlTempPath();
         try
         {
             using var identity = WindowsIdentity.GetCurrent();
-            File.WriteAllText(xmlPath, BuildTaskXml(exePath, identity.Name), Encoding.Unicode);
-            // Deny writes while schtasks reads, then confirm nothing replaced the temp file before the lock.
+            var expectedXml = BuildTaskXml(exePath, identity.Name);
+            SafeLocalFileGuard.SafeWriteAllTextAtomic(
+                xmlPath,
+                expectedXml,
+                Encoding.Unicode,
+                applyAdminOnlyWriteAcl: true);
+
+            // Deny writes while schtasks reads, and verify non-reparse integrity and exact content.
+            SafeLocalFileGuard.ThrowIfReparsePoint(xmlPath);
             using var locked = new FileStream(xmlPath, FileMode.Open, FileAccess.Read, FileShare.Read);
             using var reader = new StreamReader(locked, Encoding.Unicode, true, 1024, leaveOpen: true);
-            if (reader.ReadToEnd() != BuildTaskXml(exePath, identity.Name))
+            if (reader.ReadToEnd() != expectedXml)
                 return false;
             return Run("/Create", "/TN", TaskName, "/XML", xmlPath, "/F") == 0;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
             return false;
         }
         finally
         {
-            try { File.Delete(xmlPath); } catch (IOException) { }
+            try { SafeLocalFileGuard.SafeDeleteIfExists(xmlPath); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
+
+    internal static string BuildTaskXmlTempPath(string? protectedDir = null) =>
+        Path.Combine(protectedDir ?? SafeLocalFileGuard.ProtectedProgramDataDirectory, $"g6cc-task-{Guid.NewGuid():N}.xml");
 
     public static bool IsInProtectedFolder(string exePath, string programFiles) =>
         !string.IsNullOrWhiteSpace(programFiles) &&

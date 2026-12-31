@@ -66,6 +66,7 @@ public sealed class FileDgpuOffStateStore : IDgpuOffStateStore
 public interface IDgpuPowerControlService
 {
     bool IsDisabledByApp { get; }
+    void ClearOffStateMarker() { }
     Task<DgpuPowerToggleResult> SetDgpuEnabledAsync(bool enabled, CancellationToken cancellationToken = default);
 }
 
@@ -122,6 +123,12 @@ public sealed class Clv0001DgpuPowerControlService : IDgpuPowerControlService
     }
 
     public bool IsDisabledByApp => _disabledByAppMemory || _offStateStore.IsDisabledByApp;
+
+    public void ClearOffStateMarker()
+    {
+        _disabledByAppMemory = false;
+        _offStateStore.SetDisabledByApp(false);
+    }
 
     public Task<DgpuPowerToggleResult> SetDgpuEnabledAsync(bool enabled, CancellationToken cancellationToken = default) =>
         enabled

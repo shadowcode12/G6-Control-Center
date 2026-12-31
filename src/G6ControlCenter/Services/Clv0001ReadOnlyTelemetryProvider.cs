@@ -49,7 +49,18 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
     private Clv0001ProviderStatus? _lastLoggedStatus;
     private bool _deviceHandleCanWrite;
     private bool _disposed;
-    private readonly string? _writeBlockReason = HardwareModelGate.GetBlockReasonForThisMachine();
+    private readonly string? _writeBlockReason;
+    private readonly IDgpuOffStateStore _offStateStore;
+
+    public Clv0001ReadOnlyTelemetryProvider(
+        IDgpuOffStateStore? dgpuOffStateStore = null,
+        Func<string?>? writeBlockReasonOverride = null)
+    {
+        _offStateStore = dgpuOffStateStore ?? new FileDgpuOffStateStore();
+        _writeBlockReason = writeBlockReasonOverride is not null
+            ? writeBlockReasonOverride()
+            : HardwareModelGate.GetBlockReasonForThisMachine();
+    }
 
     string? IClv0001FanControlChannel.WriteBlockReason => _writeBlockReason;
 
@@ -191,10 +202,25 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
         return WriteSystemCommandUnchecked(subCommand, arguments);
     }
 
-    Clv0001IoctlResult IClv0001SystemControlChannel.WriteRecoveryDgpuOn() =>
-        WriteSystemCommandUnchecked(Clv0001SystemControlPacketBuilder.SetDgpuPowerSubCommand, [0x01]);
+    Clv0001IoctlResult IClv0001SystemControlChannel.WriteRecoveryDgpuOn()
+    {
+        if (!_offStateStore.IsDisabledByApp)
+        {
+            return new Clv0001IoctlResult(
+                Clv0001ProviderStatus.AccessDenied,
+                "Recovery dGPU ON denied: no record that this app turned the dGPU OFF.");
+        }
 
-    private Clv0001IoctlResult WriteSystemCommandUnchecked(byte subCommand, ReadOnlySpan<byte> arguments)
+        return WriteSystemCommandUnchecked(
+            Clv0001SystemControlPacketBuilder.SetDgpuPowerSubCommand,
+            [0x01],
+            allowBlockedRecoveryWrite: true);
+    }
+
+    private Clv0001IoctlResult WriteSystemCommandUnchecked(
+        byte subCommand,
+        ReadOnlySpan<byte> arguments,
+        bool allowBlockedRecoveryWrite = false)
     {
         var input = Clv0001SystemControlPacketBuilder.BuildWriteSystemCommandInput(subCommand, arguments);
         if (!Clv0001SystemControlPacketBuilder.IsAllowedWriteInput(
@@ -204,11 +230,21 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
+            var openedTempRecoveryHandle = false;
             try
             {
-                var openResult = EnsureDeviceOpen(requireWriteAccess: true);
+                if (allowBlockedRecoveryWrite && _writeBlockReason is not null && _deviceHandle is not null && !_deviceHandleCanWrite)
+                {
+                    CloseDeviceHandle();
+                    openedTempRecoveryHandle = true;
+                }
+
+                var openResult = EnsureDeviceOpen(requireWriteAccess: true, allowWriteWhenModelBlocked: allowBlockedRecoveryWrite);
                 if (openResult is not null)
                     return new Clv0001IoctlResult(openResult.Value.Status, openResult.Value.Message);
+
+                if (allowBlockedRecoveryWrite && _writeBlockReason is not null)
+                    openedTempRecoveryHandle = true;
 
                 var output = new byte[Clv0001TelemetryPacketParser.OutputBufferLength];
                 if (!TryDeviceIoControl(input, output, out var bytesReturned, out var ioctlError))
@@ -232,6 +268,11 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
                         ? Clv0001ProviderStatus.AccessDenied
                         : Clv0001ProviderStatus.Unavailable,
                     $"CLV0001 cmd=4 write 0x{subCommand:X2} failed: {ex.GetType().Name}: {ex.Message}");
+            }
+            finally
+            {
+                if (openedTempRecoveryHandle)
+                    CloseDeviceHandle();
             }
         }
     }
@@ -345,8 +386,16 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
                 $"CLV0001 command {commandId} returned an invalid or incomplete packet.");
     }
 
-    private (Clv0001ProviderStatus Status, string Message)? EnsureDeviceOpen(bool requireWriteAccess = false)
+    internal static uint GetDesiredAccessForOpen(string? writeBlockReason, bool allowWriteWhenModelBlocked) =>
+        writeBlockReason is null || allowWriteWhenModelBlocked
+            ? GenericRead | GenericWrite
+            : GenericRead;
+
+    private (Clv0001ProviderStatus Status, string Message)? EnsureDeviceOpen(
+        bool requireWriteAccess = false,
+        bool allowWriteWhenModelBlocked = false)
     {
+        var canAttemptWrite = _writeBlockReason is null || allowWriteWhenModelBlocked;
         if (_deviceHandle is { IsInvalid: false, IsClosed: false })
         {
             if (requireWriteAccess && !_deviceHandleCanWrite)
@@ -363,28 +412,35 @@ public sealed class Clv0001ReadOnlyTelemetryProvider : IDisposable, IClv0001FanC
         var accessDenied = false;
         foreach (var path in paths)
         {
-            var handle = CreateFileW(
-                path,
-                GenericRead | GenericWrite,
-                FileShareRead | FileShareWrite,
-                IntPtr.Zero,
-                OpenExisting,
-                FileFlagOverlapped,
-                IntPtr.Zero);
-            if (!handle.IsInvalid)
+            if (canAttemptWrite)
             {
-                _deviceHandle = handle;
-                _deviceHandleCanWrite = true;
-                return null;
+                var rwHandle = CreateFileW(
+                    path,
+                    GenericRead | GenericWrite,
+                    FileShareRead | FileShareWrite,
+                    IntPtr.Zero,
+                    OpenExisting,
+                    FileFlagOverlapped,
+                    IntPtr.Zero);
+                if (!rwHandle.IsInvalid)
+                {
+                    _deviceHandle = rwHandle;
+                    _deviceHandleCanWrite = true;
+                    return null;
+                }
+
+                var readWriteError = Marshal.GetLastWin32Error();
+                rwHandle.Dispose();
+                accessDenied |= readWriteError == ErrorAccessDenied;
+                if (requireWriteAccess)
+                    continue;
+            }
+            else if (requireWriteAccess)
+            {
+                return (Clv0001ProviderStatus.Unavailable, _writeBlockReason!);
             }
 
-            var readWriteError = Marshal.GetLastWin32Error();
-            handle.Dispose();
-            accessDenied |= readWriteError == ErrorAccessDenied;
-            if (requireWriteAccess)
-                continue;
-
-            handle = CreateFileW(
+            var handle = CreateFileW(
                 path,
                 GenericRead,
                 FileShareRead | FileShareWrite,

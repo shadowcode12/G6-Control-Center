@@ -4,9 +4,9 @@ A Windows-first, independent control center for the **GIGABYTE G6 KF** built wit
 
 > This project is independent and is not affiliated with GIGABYTE or CLEVO. OEM software is studied only for interoperability research; no OEM executable, vendor DLL, or proprietary implementation is copied into or loaded by this repository.
 
-## Current Version: v3.5.1
+## Current Version: v3.5.4
 
-Single-source-of-truth version metadata lives in `AppVersionInfo` (`v3.5.1 · G6 Control Center`) aligned with [`src/G6ControlCenter/G6ControlCenter.csproj`](src/G6ControlCenter/G6ControlCenter.csproj).
+Single-source-of-truth version metadata lives in `AppVersionInfo` (`v3.5.4 · G6 Control Center`) aligned with [`src/G6ControlCenter/G6ControlCenter.csproj`](src/G6ControlCenter/G6ControlCenter.csproj).
 
 ### Supported hardware lock (`HardwareModelGate`)
 
@@ -98,7 +98,7 @@ dotnet test .\G6ControlCenter.sln -c Release --no-build --blame-hang-timeout 15s
 dotnet run --no-build -c Release --project .\src\G6ControlCenter\G6ControlCenter.csproj
 ```
 
-Current automated test suite: **437/437 unit tests passing** (hardware/OS tests use mocked backends and never mutate host hardware or Windows settings).
+Current automated test suite: **464/464 unit tests passing** (hardware/OS tests use mocked backends and never mutate host hardware or Windows settings).
 
 ## Build the Windows Installer (`G6ControlCenter-Setup.exe`)
 
@@ -117,7 +117,7 @@ Optional flags:
 The script locates `ISCC.exe`, reads the version dynamically from source, runs build + tests, publishes `win-x64` to `publish\win-x64\`, compiles [`installer/G6ControlCenter.iss`](installer/G6ControlCenter.iss), and outputs:
 
 ```text
-installer\Output\G6ControlCenter-Setup-3.5.1.exe
+installer\Output\G6ControlCenter-Setup-3.5.4.exe
 ```
 
 Installer behavior:

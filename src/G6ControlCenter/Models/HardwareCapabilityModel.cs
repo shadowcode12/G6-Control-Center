@@ -5,7 +5,7 @@ namespace G6ControlCenter.Models;
 /// </summary>
 public static class AppVersionInfo
 {
-    public const string Version = "3.5.1";
+    public const string Version = "3.5.4";
     public const string Milestone = "G6 Control Center";
     public const string DisplayVersion = $"v{Version}";
     public const string BuildLabel = $"v{Version} · {Milestone}";

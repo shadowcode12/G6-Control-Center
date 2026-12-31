@@ -878,6 +878,7 @@
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                     <CheckBox Content="Auto 60/165Hz on AC/Battery"
                                               IsChecked="{Binding AutoSwitchRefreshOnPowerChange, Mode=TwoWay}"
+                                              ToolTip="Automatically switches the internal laptop display to 60 Hz on battery and 165 Hz on AC power (even when Smart Auto is off). Uncheck to disable."
                                               Foreground="#CBD5E1" FontSize="10" VerticalAlignment="Center" Margin="0,0,14,0" />
                                     <TextBlock Text="{Binding MasterProfileStatus}" FontSize="9.5" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" MaxWidth="340" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>

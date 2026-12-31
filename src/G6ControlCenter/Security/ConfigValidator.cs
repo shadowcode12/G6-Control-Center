@@ -37,37 +37,13 @@ public static partial class ConfigValidator
             return false;
         }
 
-        var info = new FileInfo(path);
-        if (!info.Exists)
-        {
-            error = "Config file does not exist.";
-            return false;
-        }
-
-        if (info.Length > MaxConfigFileBytes)
-        {
-            error = $"Config file exceeds maximum allowed size of {MaxConfigFileBytes / 1024} KB ({info.Length} bytes).";
-            return false;
-        }
-
-        json = File.ReadAllText(path);
-        return true;
+        return SafeLocalFileGuard.TryReadSafeText(path, (int)MaxConfigFileBytes, out json, out error);
     }
 
-    public static async Task<(bool Success, string Json, string? Error)> TryReadSafeJsonTextAsync(string path)
+    public static Task<(bool Success, string Json, string? Error)> TryReadSafeJsonTextAsync(string path)
     {
-        if (string.IsNullOrWhiteSpace(path))
-            return (false, string.Empty, "Config path is empty.");
-
-        var info = new FileInfo(path);
-        if (!info.Exists)
-            return (false, string.Empty, "Config file does not exist.");
-
-        if (info.Length > MaxConfigFileBytes)
-            return (false, string.Empty, $"Config file exceeds maximum allowed size of {MaxConfigFileBytes / 1024} KB ({info.Length} bytes).");
-
-        var json = await File.ReadAllTextAsync(path);
-        return (true, json, null);
+        var ok = TryReadSafeJsonText(path, out var json, out var error);
+        return Task.FromResult((ok, json, error));
     }
 
     public static bool IsValidProcessName(string? name)

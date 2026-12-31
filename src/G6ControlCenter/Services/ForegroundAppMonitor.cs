@@ -28,6 +28,7 @@ public sealed class Win32ForegroundAppMonitor : IForegroundAppMonitor
     private readonly WinEventDelegate _hookDelegate;
     private readonly Dictionary<int, (TimeSpan CpuTime, DateTimeOffset SampledAt)> _cpuSamples = new();
     private readonly object _sampleGate = new();
+    private int _sampleOpCount;
     private nint _hookHandle;
     private string _cachedProcessName = string.Empty;
     private int _cachedPid;
@@ -116,6 +117,8 @@ public sealed class Win32ForegroundAppMonitor : IForegroundAppMonitor
                 }
 
                 _cpuSamples[pid] = (totalCpu, now);
+                if (++_sampleOpCount % 32 == 0 || _cpuSamples.Count > 64)
+                    PruneExitedProcessesLocked();
                 return true;
             }
         }
@@ -125,6 +128,53 @@ public sealed class Win32ForegroundAppMonitor : IForegroundAppMonitor
                 _cpuSamples.Remove(pid);
             return false;
         }
+    }
+
+    internal int TrackedSampleCount
+    {
+        get
+        {
+            lock (_sampleGate)
+                return _cpuSamples.Count;
+        }
+    }
+
+    internal void SeedSampleForTest(int pid, TimeSpan cpuTime, DateTimeOffset sampledAt)
+    {
+        lock (_sampleGate)
+            _cpuSamples[pid] = (cpuTime, sampledAt);
+    }
+
+    internal int PruneExitedProcesses()
+    {
+        lock (_sampleGate)
+            return PruneExitedProcessesLocked();
+    }
+
+    private int PruneExitedProcessesLocked()
+    {
+        if (_cpuSamples.Count == 0)
+            return 0;
+
+        var stale = new List<int>();
+        foreach (var pid in _cpuSamples.Keys)
+        {
+            try
+            {
+                using var proc = Process.GetProcessById(pid);
+                if (proc.HasExited)
+                    stale.Add(pid);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+            {
+                stale.Add(pid);
+            }
+        }
+
+        foreach (var pid in stale)
+            _cpuSamples.Remove(pid);
+
+        return stale.Count;
     }
 
     private void TryInstallHook()

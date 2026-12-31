@@ -114,6 +114,7 @@ public static class Clv0001FanControlPacketBuilder
             {
                 0x01 => payload[1] == 0 && payload[2] == 0 && payload[0] is 0 or 1 or 6,
                 0x0E => payload[1] == 0 && payload[2] == 0,
+                // Retained for shared cmd=121 (0x79) keyboard sleep timer / boot effect checks (see KeyboardAndCpuPowerTests).
                 0x18 => (payload[0] == 0 && payload[1] == 0 && payload[2] == 0) || payload[0] == 0xFF,
                 0x1E => payload[0] is 0 or 1 && payload[1] == 0 && payload[2] == 0,
                 _ => false

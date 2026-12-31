@@ -107,8 +107,13 @@ public static class Clv0001SystemControlPacketBuilder
     public static byte[] BuildSetDgpuPowerInput(bool enabled) =>
         BuildWriteSystemCommandInput(SetDgpuPowerSubCommand, [enabled ? (byte)1 : (byte)0]);
 
-    public static byte[] BuildSetPowerModeInput(byte mode) =>
-        BuildWriteSystemCommandInput(SetPowerModeSubCommand, [mode]);
+    public static byte[] BuildSetPowerModeInput(byte mode)
+    {
+        if (mode > 3)
+            throw new ArgumentOutOfRangeException(nameof(mode), "OEM power mode byte must be between 0 and 3.");
+
+        return BuildWriteSystemCommandInput(SetPowerModeSubCommand, [mode]);
+    }
 
     public static byte[] BuildReadSystemCommandInput(byte subCommand)
     {
@@ -147,6 +152,9 @@ public static class Clv0001SystemControlPacketBuilder
 
         if (subCommand == SetDgpuPowerSubCommand && arguments[0] > 1)
             throw new ArgumentOutOfRangeException(nameof(arguments), "dGPU power state byte must be 0 (OFF) or 1 (ON).");
+
+        if (subCommand == SetPowerModeSubCommand && arguments[0] > 3)
+            throw new ArgumentOutOfRangeException(nameof(arguments), "OEM power mode byte must be between 0 and 3.");
 
         if (subCommand == SetFlexiChargerSubCommand)
         {
@@ -298,6 +306,7 @@ public static class Clv0001SystemControlPacketBuilder
                 payload[1] <= 1 &&
                 payload[2..].IndexOfAnyExcept((byte)0) < 0,
             SetPowerModeSubCommand =>
+                payload[1] <= 3 &&
                 payload[2..].IndexOfAnyExcept((byte)0) < 0,
             SetCpuPowerLimitsSubCommand =>
                 Clv0001CpuPowerPacketBuilder.IsValidEncodedPayload(payload.Slice(1, 12)) &&

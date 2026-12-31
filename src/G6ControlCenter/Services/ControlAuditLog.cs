@@ -89,7 +89,9 @@ public sealed class FileControlAuditLog : IControlAuditLog
 
     private void RotateIfNeededLocked()
     {
-        if (!File.Exists(FilePath) || SafeLocalFileGuard.HasReparsePoint(FilePath))
+        if (SafeLocalFileGuard.HasReparsePoint(LogsDirectory) ||
+            !File.Exists(FilePath) ||
+            SafeLocalFileGuard.HasReparsePoint(FilePath))
             return;
 
         var info = new FileInfo(FilePath);
@@ -102,7 +104,7 @@ public sealed class FileControlAuditLog : IControlAuditLog
             var dst = $"{FilePath}.{i}";
             if (!File.Exists(src) || SafeLocalFileGuard.HasReparsePoint(src))
                 continue;
-            if (File.Exists(dst) && SafeLocalFileGuard.HasReparsePoint(dst))
+            if (SafeLocalFileGuard.HasReparsePoint(dst))
                 continue;
 
             File.Move(src, dst, overwrite: true);

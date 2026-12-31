@@ -298,6 +298,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly IGpuTuningService _gpuTuningService;
     private readonly Func<IReadOnlyList<string>> _getActiveGpuProcesses;
     private readonly Func<TimeSpan, CancellationToken, Task> _dgpuDelayAsync;
+    private readonly AutoRefreshRateCoordinator _autoRefreshRateCoordinator = new();
+    private readonly ISystemPowerStatusReader _powerStatusReader = new WindowsSystemPowerStatusReader();
+    private int _isAutoRefreshSwitching;
     private int _dgpuToggleInFlight;
     private bool? _lastKnownIsOnAc;
 
@@ -402,12 +405,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                     {
                         var dgpuResult = await _dgpuPowerControlService.SetDgpuEnabledAsync(false);
                         // Cold boot CLV0001 / NVPCF can take ~5-8s to become ready; retry up to 2 more times if not blocked by model gate.
-                        for (var attempt = 1; attempt <= 2 && !dgpuResult.Succeeded && _clv0001Telemetry is not null; attempt++)
+                        var modelGateBlocked = !string.IsNullOrWhiteSpace(((IClv0001SystemControlChannel)_clv0001Telemetry).WriteBlockReason);
+                        for (var attempt = 1; attempt <= 2 && !dgpuResult.Succeeded && !modelGateBlocked; attempt++)
                         {
-                            if (dgpuResult.Message.Contains("Unsupported", StringComparison.OrdinalIgnoreCase) ||
-                                dgpuResult.Message.Contains("BIOS", StringComparison.OrdinalIgnoreCase))
-                                break;
-
                             await _dgpuDelayAsync(TimeSpan.FromMilliseconds(2500), CancellationToken.None);
                             dgpuResult = await _dgpuPowerControlService.SetDgpuEnabledAsync(false);
                         }
@@ -1202,7 +1202,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _smartAutoConfig.AutoSwitchRefreshOnPowerChange = value;
             _adaptiveEngine.UpdateConfig(_smartAutoConfig);
             _smartAutoConfigService.Save(_smartAutoConfig);
+            _autoRefreshRateCoordinator.Reset();
             OnPropertyChanged();
+            if (value)
+                EvaluateStandaloneAutoRefreshRate();
         }
     }
     public string NewGameProcess { get => _newGameProcess; set => SetProperty(ref _newGameProcess, value); }
@@ -1478,6 +1481,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             LastUpdated = $"Updated {snapshot.SampledAt:HH:mm:ss}";
             Status = "Online · telemetry active";
 
+            EvaluateStandaloneAutoRefreshRate();
             if (SmartAutoEnabled)
                 EvaluateSmartAuto(snapshot.CpuUsagePercent);
             RefreshOptimizerIfDue(force: false);
@@ -1493,6 +1497,101 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             CpuLoadSparkline.Record(null, "N/A");
             Status = "Telemetry error · see diagnostics";
             LastUpdated = ex.GetType().Name + ": " + ex.Message;
+        }
+    }
+
+    private bool? ReadLiveAcPowerStatus()
+    {
+        try
+        {
+            return _powerStatusReader.Read().AcLineStatus switch
+            {
+                1 => true,
+                0 => false,
+                _ => null
+            };
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return TryUpdateKnownAcPowerState();
+        }
+    }
+
+    private void EvaluateStandaloneAutoRefreshRate()
+    {
+        var enabled = _smartAutoConfig.AutoSwitchRefreshOnPowerChange;
+        if (!enabled)
+        {
+            _autoRefreshRateCoordinator.Reset();
+            return;
+        }
+
+        if (Volatile.Read(ref _isAutoRefreshSwitching) != 0)
+            return;
+
+        var isOnAc = ReadLiveAcPowerStatus();
+        if (isOnAc.HasValue)
+            _lastKnownIsOnAc = isOnAc.Value;
+
+        if (!_autoRefreshRateCoordinator.NeedsDisplayCheck(enabled, isOnAc))
+            return;
+
+        var nowUtc = DateTimeOffset.UtcNow;
+        var isInternalPanel = InternalDisplayDetector.IsPrimaryInternalPanel();
+        if (!isInternalPanel)
+            return;
+
+        // Refresh live display mode only when a transition/initial sync actually needs to be evaluated.
+        SystemControls.RefreshDisplayRates();
+        var currentHz = SystemControls.CurrentRefreshRate;
+        var fgProc = AdaptivePerformanceEngine.NormalizeProcessName(_foregroundMonitor.GetActiveProcessName());
+        var isFullscreen = _activityMonitor.IsFullscreenD3DActive() || _activityMonitor.IsBorderlessFullscreenActive();
+        var isFullscreenGame = isFullscreen &&
+                               ((!string.IsNullOrEmpty(fgProc) && SmartAutoV2Evaluator.IsGameProcess(fgProc, _smartAutoConfig)) ||
+                                _smartAutoState.CurrentTier == AdaptiveTier.Gaming ||
+                                _smartAutoState.TrackedWorkloadTier == AdaptiveTier.Gaming);
+
+        var targetHz = _autoRefreshRateCoordinator.EvaluateTargetRefreshRate(
+            enabled,
+            isOnAc,
+            isInternalPanel,
+            currentHz,
+            isFullscreenGame,
+            nowUtc);
+
+        if (targetHz is uint hz)
+            _ = ApplyAutoRefreshRateAsync(hz, isOnAc == true, nowUtc);
+    }
+
+    private async Task ApplyAutoRefreshRateAsync(uint targetHz, bool isOnAc, DateTimeOffset requestedAtUtc)
+    {
+        if (Interlocked.CompareExchange(ref _isAutoRefreshSwitching, 1, 0) != 0)
+            return;
+
+        try
+        {
+            if (!_smartAutoConfig.AutoSwitchRefreshOnPowerChange || !InternalDisplayDetector.IsPrimaryInternalPanel())
+                return;
+
+            await SystemControls.SwitchRefreshRateAsync(targetHz);
+            if (SystemControls.CurrentRefreshRate == targetHz)
+            {
+                MasterProfileStatus = isOnAc
+                    ? $"Auto display: {targetHz} Hz (AC power)"
+                    : $"Auto display: {targetHz} Hz (Battery)";
+            }
+            else
+            {
+                _autoRefreshRateCoordinator.MarkSwitchFailed(requestedAtUtc);
+            }
+        }
+        catch
+        {
+            _autoRefreshRateCoordinator.MarkSwitchFailed(requestedAtUtc);
+        }
+        finally
+        {
+            Volatile.Write(ref _isAutoRefreshSwitching, 0);
         }
     }
 
@@ -1962,13 +2061,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (decision.IsTierTransition)
                 OsControls.SyncSelectedPowerPlanToActive();
 
-            // 2. Internal panel AC/DC refresh switch (debounced 2.5s inside evaluator)
-            if (decision.ShouldSwitchRefreshRate && decision.TargetRefreshRateHz is uint hz)
-            {
-                if (!SmartAutoEnabled) return;
-                if (SystemControls.SupportedRefreshRates.Contains(hz))
-                    await SystemControls.SwitchRefreshRateAsync(hz);
-            }
+            // 2. Internal panel AC/DC refresh switching is handled unconditionally by AutoRefreshRateCoordinator
+            // so the Dashboard checkbox works even when Smart Auto is paused or off.
 
             // 3. Re-verify ManualPause + FansUnlocked immediately before applying fan floor
             if (!SmartAutoEnabled) return;
@@ -2738,10 +2832,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             await Optimizer.RestoreNormalModeAsync();
             notes.Add("Optimizer -> Normal Mode");
 
-            if (_isElevatedCheck() && (_dgpuPowerControlService.IsDisabledByApp || GpuUiState == GpuUiState.HardwareGated))
+            if (_isElevatedCheck())
             {
-                var dgpuOn = await SetDgpuEnabledAsync(true);
-                notes.Add(dgpuOn ? "dGPU -> ON" : "dGPU ON failed (check audit log)");
+                if (_dgpuPowerControlService.IsDisabledByApp || GpuUiState == GpuUiState.HardwareGated)
+                {
+                    var dgpuOn = await SetDgpuEnabledAsync(true);
+                    if (dgpuOn)
+                        _dgpuPowerControlService.ClearOffStateMarker();
+                    notes.Add(dgpuOn ? "dGPU -> ON" : "dGPU ON failed (check audit log)");
+                }
+                else if (_dgpuPowerMonitor.QueryPowerState() is DgpuPowerState.AwakeD0 or DgpuPowerState.AsleepD3)
+                {
+                    _dgpuPowerControlService.ClearOffStateMarker();
+                }
+            }
+            else if (_dgpuPowerControlService.IsDisabledByApp)
+            {
+                notes.Add("dGPU ON skipped (requires Administrator privileges — re-run elevated to turn RTX 4060 back ON)");
             }
 
             _startupProfile.ClearAllSavedOverrides();
