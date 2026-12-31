@@ -30,6 +30,8 @@ public interface IControlAuditLog
 
 public sealed class FileControlAuditLog : IControlAuditLog
 {
+    private const long MaxLogFileBytes = 5 * 1024 * 1024;
+    private const int MaxBackupFiles = 2;
     private static readonly object FileLock = new();
 
     public FileControlAuditLog(string? logsDirectory = null)
@@ -49,13 +51,19 @@ public sealed class FileControlAuditLog : IControlAuditLog
         ArgumentNullException.ThrowIfNull(entry);
         try
         {
-            Directory.CreateDirectory(LogsDirectory);
             lock (FileLock)
-                File.AppendAllText(FilePath, Format(entry) + Environment.NewLine, new UTF8Encoding(false));
+            {
+                SafeLocalFileGuard.EnsureSafeDirectory(LogsDirectory);
+                RotateIfNeededLocked();
+                SafeLocalFileGuard.SafeAppendAllText(
+                    FilePath,
+                    Format(entry) + Environment.NewLine,
+                    new UTF8Encoding(false));
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            // A locked or unwritable log must never stop a hardware revert to safe defaults.
+            // A locked, symlinked, or unwritable log must never stop a hardware revert to safe defaults.
             System.Diagnostics.Trace.WriteLine($"Control audit log write failed: {ex.Message}");
         }
     }
@@ -63,31 +71,42 @@ public sealed class FileControlAuditLog : IControlAuditLog
     public IReadOnlyList<string> ReadRecent(int count)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(count);
-        var lines = new Queue<string>(count);
         try
         {
             lock (FileLock)
             {
-                using var reader = File.OpenText(FilePath);
-                string? line;
-                while ((line = reader.ReadLine()) is not null)
-                {
-                    if (lines.Count == count)
-                        lines.Dequeue();
-                    lines.Enqueue(line);
-                }
+                if (!File.Exists(FilePath) || SafeLocalFileGuard.HasReparsePoint(FilePath))
+                    return [];
+
+                return DiagnosticLogService.ReadLastLinesReverse(FilePath, count);
             }
         }
-        catch (FileNotFoundException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return [];
         }
-        catch (DirectoryNotFoundException)
-        {
-            return [];
-        }
+    }
 
-        return lines.ToArray();
+    private void RotateIfNeededLocked()
+    {
+        if (!File.Exists(FilePath) || SafeLocalFileGuard.HasReparsePoint(FilePath))
+            return;
+
+        var info = new FileInfo(FilePath);
+        if (info.Length < MaxLogFileBytes)
+            return;
+
+        for (var i = MaxBackupFiles; i >= 1; i--)
+        {
+            var src = i == 1 ? FilePath : $"{FilePath}.{i - 1}";
+            var dst = $"{FilePath}.{i}";
+            if (!File.Exists(src) || SafeLocalFileGuard.HasReparsePoint(src))
+                continue;
+            if (File.Exists(dst) && SafeLocalFileGuard.HasReparsePoint(dst))
+                continue;
+
+            File.Move(src, dst, overwrite: true);
+        }
     }
 
     public static string Format(ControlAuditEntry entry) =>

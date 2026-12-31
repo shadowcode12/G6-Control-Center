@@ -58,10 +58,13 @@ public interface IGpuTuningService : IDisposable
     event EventHandler? StateChanged;
     GpuTuningState CurrentState { get; }
     bool HasSessionOverride { get; }
+    bool HasPendingHardwareReset => false;
     string StatusMessage { get; }
     Task<GpuTuningResult> RefreshPowerLimitAsync(CancellationToken cancellationToken = default);
     Task<GpuTuningResult> ProbeOffsetSupportAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new GpuTuningResult(true, false, false, "Offset probe skipped."));
+    Task<GpuTuningResult> FlushPendingResetIfAwakeAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(new GpuTuningResult(true, false, false, "No pending reset."));
     Task<GpuTuningResult> ApplyTuningAsync(
         int coreOffsetMHz,
         int memoryOffsetMHz,
@@ -90,8 +93,12 @@ public sealed class NvmlGpuTuningService : IGpuTuningService
     private readonly IControlAuditLog _auditLog;
     private readonly Func<bool> _isUnlocked;
     private readonly Func<bool> _isNvidiaAvailable;
+    public const int MaxQueuedOperations = 32;
+
     private readonly object _gate = new();
     private readonly object _queueGate = new();
+    private int _queuedOperations;
+    private bool _pendingHardwareReset;
     private Task _operationTail = Task.CompletedTask;
     private GpuTuningState _currentState = GpuTuningState.Stock;
     private string _statusMessage = "RTX 4060 GPU tuning locked (stock clocks).";
@@ -169,6 +176,17 @@ public sealed class NvmlGpuTuningService : IGpuTuningService
 
         return new GpuTuningResult(probe.Success, probe.RequiresElevation, probe.NotSupported, probe.Message);
     }
+
+    public bool HasPendingHardwareReset { get { lock (_gate) return _pendingHardwareReset; } }
+
+    public Task<GpuTuningResult> FlushPendingResetIfAwakeAsync(CancellationToken cancellationToken = default) =>
+        RunSerialized(() =>
+        {
+            if (!_pendingHardwareReset || !_isNvidiaAvailable())
+                return new GpuTuningResult(true, false, false, "No pending GPU reset to flush.");
+
+            return ResetToStockCore(requireUnlock: false, reason: "Executing queued GPU clock unlock after dGPU wake.");
+        }, cancellationToken);
 
     public Task<GpuTuningResult> ApplyTuningAsync(
         int coreOffsetMHz,
@@ -330,6 +348,7 @@ public sealed class NvmlGpuTuningService : IGpuTuningService
             }
         }
 
+        _pendingHardwareReset = false;
         _currentState = new GpuTuningState(
             CoreOffsetMHz: appliedCore,
             MemoryOffsetMHz: appliedMem,
@@ -357,6 +376,14 @@ public sealed class NvmlGpuTuningService : IGpuTuningService
 
         if (!_isNvidiaAvailable())
         {
+            if (_currentState.HasSessionOverride || _pendingHardwareReset)
+            {
+                _pendingHardwareReset = true;
+                _currentState = _currentState with { HasSessionOverride = true };
+                _statusMessage = "dGPU asleep/gated — clock unlock queued for next wake.";
+                return new GpuTuningResult(false, false, true, _statusMessage);
+            }
+
             _currentState = _currentState with { CoreOffsetMHz = 0, MemoryOffsetMHz = 0, MaxClockLockMHz = 0, HasSessionOverride = false };
             _statusMessage = "dGPU Gated — UI reset to Stock Default (0 / 0 MHz, Unlocked).";
             return new GpuTuningResult(false, false, true, _statusMessage);
@@ -417,13 +444,16 @@ public sealed class NvmlGpuTuningService : IGpuTuningService
             }
         }
 
+        if (!anyFailure)
+            _pendingHardwareReset = false;
+
         _currentState = _currentState with
         {
             CoreOffsetMHz = 0,
             MemoryOffsetMHz = 0,
             MaxClockLockMHz = 0,
             PowerLimit = updatedPower,
-            HasSessionOverride = false,
+            HasSessionOverride = anyFailure && (_currentState.HasSessionOverride || _pendingHardwareReset),
             RequiresElevation = requiresElevation
         };
 
@@ -466,14 +496,26 @@ public sealed class NvmlGpuTuningService : IGpuTuningService
     {
         lock (_queueGate)
         {
+            if (_queuedOperations >= MaxQueuedOperations)
+                return Task.FromResult(new GpuTuningResult(false, false, false, "GPU tuning queue busy; try again shortly."));
+
+            _queuedOperations++;
             var next = _operationTail.ContinueWith(_ =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                GpuTuningResult result;
-                lock (_gate)
-                    result = operation();
-                StateChanged?.Invoke(this, EventArgs.Empty);
-                return result;
+                try
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    GpuTuningResult result;
+                    lock (_gate)
+                        result = operation();
+                    StateChanged?.Invoke(this, EventArgs.Empty);
+                    return result;
+                }
+                finally
+                {
+                    lock (_queueGate)
+                        _queuedOperations--;
+                }
             }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
             _operationTail = next.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
             return next;

@@ -4,6 +4,8 @@ using G6ControlCenter.Models;
 
 namespace G6ControlCenter.Services;
 
+public sealed record OptimizerRefreshSnapshot(RamSummary RamSummary, IReadOnlyDictionary<string, double> RunningAppMemoryMB);
+
 public interface ISystemOptimizerService
 {
     event EventHandler? StateChanged;
@@ -13,6 +15,8 @@ public interface ISystemOptimizerService
     string DiagnosticSummary { get; }
     RamSummary GetRamSummary(bool includeProcessCount = true);
     IReadOnlyDictionary<string, double> GetRunningAppMemoryMB() => new Dictionary<string, double>();
+    OptimizerRefreshSnapshot GetRefreshSnapshot(bool includeProcessCount = true) =>
+        new(GetRamSummary(includeProcessCount), includeProcessCount ? GetRunningAppMemoryMB() : new Dictionary<string, double>());
     Task<RamCleanResult> CleanRamAsync(CancellationToken cancellationToken = default);
     Task<GamingBoostResult> ActivateGamingBoostAsync(IEnumerable<string> selectedAppProcessNames, CancellationToken cancellationToken = default);
     Task<GamingBoostResult> RestoreNormalModeAsync(CancellationToken cancellationToken = default);
@@ -97,6 +101,9 @@ public sealed class SystemOptimizerService : ISystemOptimizerService
     private readonly IControlAuditLog _auditLog;
     private readonly Func<bool> _isUnlocked;
     private readonly IPowerPlanControlBackend? _powerPlanBackend;
+    private readonly Func<int>? _getForegroundPid;
+    private readonly Func<string, bool>? _isGameProcess;
+    private readonly Func<int?>? _getTrackedGamingPid;
     private readonly object _gate = new();
     private readonly Dictionary<int, (string Name, ProcessPriorityClass OriginalPriority)> _savedPriorities = [];
     private Guid? _previousPowerPlanId;
@@ -107,12 +114,21 @@ public sealed class SystemOptimizerService : ISystemOptimizerService
     public SystemOptimizerService(
         IControlAuditLog auditLog,
         Func<bool> isUnlocked,
-        IPowerPlanControlBackend? powerPlanBackend = null)
+        IPowerPlanControlBackend? powerPlanBackend = null,
+        Func<int>? getForegroundPid = null,
+        Func<string, bool>? isGameProcess = null,
+        Func<int?>? getTrackedGamingPid = null)
     {
         _auditLog = auditLog ?? throw new ArgumentNullException(nameof(auditLog));
         _isUnlocked = isUnlocked ?? throw new ArgumentNullException(nameof(isUnlocked));
         _powerPlanBackend = powerPlanBackend;
+        _getForegroundPid = getForegroundPid;
+        _isGameProcess = isGameProcess;
+        _getTrackedGamingPid = getTrackedGamingPid;
     }
+
+    public static bool ShouldLowerPriority(ProcessPriorityClass current) =>
+        current is not (ProcessPriorityClass.Idle or ProcessPriorityClass.BelowNormal);
 
     public event EventHandler? StateChanged;
 
@@ -183,11 +199,55 @@ public sealed class SystemOptimizerService : ISystemOptimizerService
         return new RamSummary(totalMB, inUseMB, availableMB, cacheMB, usedPct, availPct, cachePct, backgroundAppCount);
     }
 
-    public RamSummary GetRamSummary(bool includeProcessCount = true)
+    public OptimizerRefreshSnapshot GetRefreshSnapshot(bool includeProcessCount = true)
     {
-        ulong totalBytes = 0;
-        ulong availableBytes = 0;
-        ulong cacheBytes = 0;
+        ReadMemoryCounters(out var totalBytes, out var availableBytes, out var cacheBytes);
+        var bgCount = 0;
+        var map = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+
+        if (includeProcessCount)
+        {
+            try
+            {
+                var currentPid = Environment.ProcessId;
+                foreach (var proc in Process.GetProcesses())
+                {
+                    using (proc)
+                    {
+                        if (proc.Id <= 4 || proc.Id == currentPid)
+                            continue;
+                        try
+                        {
+                            var key = NormalizeProcessName(proc.ProcessName);
+                            if (string.IsNullOrEmpty(key) || IsProtectedProcess(key))
+                                continue;
+                            bgCount++;
+                            var mb = proc.WorkingSet64 / (1024.0 * 1024.0);
+                            map[key] = map.TryGetValue(key, out var existing) ? existing + mb : mb;
+                        }
+                        catch
+                        {
+                            // Process exited or access denied
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore transient enumeration errors
+            }
+        }
+
+        return new OptimizerRefreshSnapshot(
+            ComputeRamSummary(totalBytes, availableBytes, cacheBytes, bgCount),
+            map);
+    }
+
+    private static void ReadMemoryCounters(out ulong totalBytes, out ulong availableBytes, out ulong cacheBytes)
+    {
+        totalBytes = 0;
+        availableBytes = 0;
+        cacheBytes = 0;
 
         var perfInfo = new PERFORMANCE_INFORMATION { cb = (uint)Marshal.SizeOf<PERFORMANCE_INFORMATION>() };
         if (GetPerformanceInfo(out perfInfo, perfInfo.cb) && perfInfo.PhysicalTotal != 0 && perfInfo.PageSize != 0)
@@ -206,35 +266,10 @@ public sealed class SystemOptimizerService : ISystemOptimizerService
                 availableBytes = status.ullAvailPhys;
             }
         }
-
-        var bgCount = 0;
-        if (includeProcessCount)
-        {
-            try
-            {
-                var currentPid = Environment.ProcessId;
-                var procs = Process.GetProcesses();
-                foreach (var proc in procs)
-                {
-                    try
-                    {
-                        if (proc.Id > 4 && proc.Id != currentPid && !IsProtectedProcess(proc.ProcessName))
-                            bgCount++;
-                    }
-                    finally
-                    {
-                        proc.Dispose();
-                    }
-                }
-            }
-            catch
-            {
-                // Ignore transient enumeration errors
-            }
-        }
-
-        return ComputeRamSummary(totalBytes, availableBytes, cacheBytes, bgCount);
     }
+
+    public RamSummary GetRamSummary(bool includeProcessCount = true) =>
+        GetRefreshSnapshot(includeProcessCount).RamSummary;
 
     public static void TrimOwnWorkingSetQuietly()
     {
@@ -261,6 +296,8 @@ public sealed class SystemOptimizerService : ISystemOptimizerService
         var trimmed = 0;
         var skipped = 0;
         var currentPid = Environment.ProcessId;
+        var foregroundPid = _getForegroundPid?.Invoke() ?? 0;
+        var trackedGamePid = _getTrackedGamingPid?.Invoke() ?? 0;
 
         foreach (var proc in Process.GetProcesses())
         {
@@ -268,7 +305,12 @@ public sealed class SystemOptimizerService : ISystemOptimizerService
             {
                 try
                 {
-                    if (proc.Id <= 4 || proc.Id == currentPid || IsProtectedProcess(proc.ProcessName))
+                    if (proc.Id <= 4 ||
+                        proc.Id == currentPid ||
+                        (foregroundPid > 0 && proc.Id == foregroundPid) ||
+                        (trackedGamePid > 0 && proc.Id == trackedGamePid) ||
+                        IsProtectedProcess(proc.ProcessName) ||
+                        _isGameProcess?.Invoke(proc.ProcessName) == true)
                     {
                         skipped++;
                         continue;
@@ -350,8 +392,12 @@ public sealed class SystemOptimizerService : ISystemOptimizerService
                         if (!targets.Contains(NormalizeProcessName(proc.ProcessName)))
                             continue;
 
+                        var currentPriority = proc.PriorityClass;
+                        if (!ShouldLowerPriority(currentPriority))
+                            continue;
+
                         if (!_savedPriorities.ContainsKey(proc.Id))
-                            _savedPriorities[proc.Id] = (proc.ProcessName, proc.PriorityClass);
+                            _savedPriorities[proc.Id] = (proc.ProcessName, currentPriority);
 
                         proc.PriorityClass = ProcessPriorityClass.BelowNormal;
                         adjusted++;

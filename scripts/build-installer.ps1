@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [switch]$SelfContained,
+    [bool]$SelfContained = $true,
     [string]$Configuration = "Release",
     [switch]$SkipTests
 )
@@ -50,7 +50,7 @@ function Get-AppVersion {
         }
     }
 
-    return "3.3.0"
+    return "3.5.1"
 }
 
 # 1. Locate Inno Setup Compiler (ISCC.exe)
@@ -64,7 +64,7 @@ if (-not $iscc) {
 # 2. Read current app version dynamically
 $versionModelPath = Join-Path $repoRoot "src\G6ControlCenter\Models\HardwareCapabilityModel.cs"
 $version = Get-AppVersion -CsprojFile $csprojPath -ModelFile $versionModelPath
-Write-Host "Building G6 Control Center installer v$version ($Configuration, SelfContained=$($SelfContained.IsPresent))" -ForegroundColor Cyan
+Write-Host "Building G6 Control Center installer v$version ($Configuration, SelfContained=$SelfContained)" -ForegroundColor Cyan
 Write-Host "Using ISCC: $iscc"
 
 # 3. Build solution and optionally run tests
@@ -94,7 +94,7 @@ if (Test-Path -LiteralPath $publishDir) {
 }
 New-Item -ItemType Directory -Path $publishDir -Force | Out-Null
 
-$selfContainedValue = if ($SelfContained.IsPresent) { "true" } else { "false" }
+$selfContainedValue = if ($SelfContained) { "true" } else { "false" }
 dotnet publish "$csprojPath" -c $Configuration -r win-x64 "--self-contained:$selfContainedValue" -o "$publishDir"
 if ($LASTEXITCODE -ne 0) {
     Write-Error "dotnet publish failed with exit code $LASTEXITCODE."

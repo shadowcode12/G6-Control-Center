@@ -4,9 +4,9 @@ A Windows-first, independent control center for the **GIGABYTE G6 KF** built wit
 
 > This project is independent and is not affiliated with GIGABYTE or CLEVO. OEM software is studied only for interoperability research; no OEM executable, vendor DLL, or proprietary implementation is copied into or loaded by this repository.
 
-## Current Version: v3.3.0
+## Current Version: v3.5.1
 
-Single-source-of-truth version metadata lives in `AppVersionInfo` (`v3.3.0 · G6 Control Center`) aligned with [`src/G6ControlCenter/G6ControlCenter.csproj`](src/G6ControlCenter/G6ControlCenter.csproj).
+Single-source-of-truth version metadata lives in `AppVersionInfo` (`v3.5.1 · G6 Control Center`) aligned with [`src/G6ControlCenter/G6ControlCenter.csproj`](src/G6ControlCenter/G6ControlCenter.csproj).
 
 ### Supported hardware lock (`HardwareModelGate`)
 
@@ -56,26 +56,33 @@ On any other model or BIOS version, `CLV0001` writes are refused. This hardware 
   - Writes `0x1F` strictly with `enable` = `0` (OFF / Full 100%) or `1` (ON / Limit active) and EC-supported thresholds: **80% Desk Cap** (`[0x01, 70, 80]`), **Custom FlexiCharger** (`[0x01, start, stop]` via EC-synced dropdowns), and **Full 100% / Reset Default** (`[0x00, 95, 100]`).
   - Immediately verifies every write via `0x1E` read-back and reports failure if the EC ignores a write.
   - Legacy `0x15` / `0x16` stays in the allowlist only as fallback if an EC reports `SupportedModesMask != 0`. Charge limits persist across app exit.
-- **1-click `dGPU: ON / OFF` toggle:** Available on Dashboard and GPU tab (requires Administrator elevation; independent of the CPU/Battery/Keyboard session lock). Executes verified `CLV0001 cmd=4, SubCMD=0x22` (`0` = OFF, `1` = ON) combined with pure Win32 `cfgmgr32.dll` `NVPCF` (`ACPI\NVDA0820\NPCF`) disable/enable and PCIe bus re-enumeration. Manually turning `dGPU: OFF` pauses Smart Auto.
-- **CPU power limits (`CLV0001 cmd=4, SubCMD=0x44`) & Windows CPU tuning:** Validated PL1/PL2/PL4 limits with in-flight write serialization and bounded (1500 ms) exit auto-revert to EC defaults, plus Windows `powrprof` Turbo Boost mode, EPP, and Max Processor State.
+- **1-click `dGPU: ON / OFF` toggle (persistent across restarts & cold boots):** Available on Dashboard and GPU tab (requires Administrator elevation; independent of the CPU/Battery/Keyboard session lock). Executes verified `CLV0001 cmd=4, SubCMD=0x22` (`0` = OFF, `1` = ON) combined with pure Win32 `cfgmgr32.dll` `NVPCF` (`ACPI\NVDA0820\NPCF`) disable/enable and PCIe bus re-enumeration.
+  - Pre-checks `HardwareModelGate` / write access *before* shutting down NVML or disabling `NVPCF`, and rolls back `EnableNvpcf()` on any failure.
+  - Confirms only when `nvmlDeviceGetGraphics/ComputeRunningProcesses_v3` detects active apps on the RTX 4060 (stays instant 1-click when idle).
+  - Turning `dGPU: OFF` pauses Smart Auto and persists across exit, restart, cold boot, and sleep (`dgpu-off-state.flag` + `startup-profile.json` under Admin-protected `%ProgramData%\G6ControlCenter\`). On boot/resume, `dGPU OFF` is re-applied automatically with cold-boot retries until the user explicitly turns `dGPU: ON` or runs **Emergency Reset**.
+  - Allows a narrow recovery-only `0x22 [0x01]` (`dGPU ON`) path if a BIOS update triggers `HardwareModelGate` while `dgpu-off-state.flag` shows this app turned the dGPU off.
+- **CPU power limits (`CLV0001 cmd=4, SubCMD=0x44`) & Windows CPU tuning:** Validated PL1/PL2/PL4 limits with in-flight write serialization and bounded (1500 ms) exit auto-revert to EC defaults, plus Windows `powrprof` Turbo Boost mode, EPP, and Max Processor State (saving and restoring original AC/DC values on exit).
 - **OEM power mode (`CLV0001 cmd=4, SubCMD=0x36 / 0x37`):** Read and audited write of EC power modes.
-- **NVIDIA GPU tuning:** Presets (`Stock Default`, `Cool & Efficient` at 0/0 offsets + `1800 MHz` clock cap, `Gaming OC`) using in-process NVML clock locking and best-effort NVAPI offset probing.
+- **NVIDIA GPU tuning:** Presets (`Stock Default`, `Cool & Efficient` at 0/0 offsets + `1800 MHz` clock cap, `Gaming OC`) using in-process NVML clock locking and best-effort NVAPI offset probing; resets requested while the dGPU is asleep/gated are queued (`_pendingHardwareReset`) and flushed on wake. Note: `GPU Hot Spot` and `Memory Junction` are honestly labeled `"Not exposed by NVML"` on RTX 4060 Laptop.
+- **Optimizer (`Ctrl+7`):** Background single-pass process scanning (no UI-thread lag), `Clean RAM` excluding the active foreground window, tracked games, and matched game processes, and `Gaming Boost` never raising `Idle` / `BelowNormal` priorities.
 - **Keyboard lighting:** Brightness, 20-shade palette, hardware effects, sleep timer, boot effect, and software `KeyboardLightingEngine` (`Breathing`, `Spectrum Cycle`, `Thermal Reactive`) with 100 ms cooldown and step-8 deduplication.
 - **Smart Auto v2:** Pure deterministic evaluator (`ManualPause → SectionLocks → BatteryPolicy → AppRules → Borderless/Fullscreen + Active dGPU → LoadHeuristics → IdleEco`) with:
   - Independent AC + DC cooling-only thermal fan floor (`>= 85°C` CPU / `>= 80°C` GPU for `6s`, hysteresis cooldown before stepping down; never raises PL1/PL2 due to heat)
-  - Stale-sensor fallback to `FirmwareAuto` (`EC Default`) without overwriting with `Silent`
+  - Stale-sensor fallback to `FirmwareAuto` (`EC Default`) without overwriting with `Silent`, plus preserving thermal fan floor when unlocking Fans
   - Borderless-windowed fullscreen game detection (style + DWM extended frame bounds + `>= 20%` dGPU load), alt-tab busy hold, paused-game idle guard, and media/display-awake idle-drop blocking
-  - Bounded `DropOldest` apply queue (`Channel` capacity 1) serialized through a shared `SemaphoreSlim`
+  - Merged pending-intent bounded apply queue (`SmartAutoApplyQueue`, OR-merging tier/fan/Hz flags so rapid updates never drop a tier transition) serialized through a shared `SemaphoreSlim`
+  - Auto-retrying battery and OS/display polling (unknown `"N/A"` battery state preserves last known AC/DC state and fails conservatively to battery rather than assuming AC)
   - Structured tier-transition audit logging
 - **Reversible OS-native settings:** Internal-panel `60 Hz / 165 Hz` refresh-rate switching (`CDS_TEST` pre-validation + 15-second confirmation/auto-revert), Windows power-plan switching (`PowerSetActiveScheme` + read-back verification), and Windows power overlay sync (`WindowsPowerOverlayService`).
-- **Start with Windows & profile safety:** Opt-in elevated scheduled task `G6ControlCenter` (queried asynchronously during startup; requires installation under `Program Files`), plus `startup-profile.json` size (`256 KB`), JSON depth (`MaxDepth = 8`), and `ConfigValidator` bounds clamping.
+- **Start with Windows & persistent profile safety:** Opt-in elevated scheduled task `G6ControlCenter` (queried asynchronously during startup; requires installation under `Program Files`), `<StartupHookSupport>false</StartupHookSupport>`, and `startup-profile.json` stored under Admin-only write-ACL'd `%ProgramData%\G6ControlCenter\` with `256 KB` / `MaxDepth = 8` / `ConfigValidator` clamping. Remembers last **dGPU OFF**, **Fans**, **CPU power limits**, **CPU tuning**, **GPU tuning**, and **OEM power mode** across restarts/cold boots (default-enabled on fresh installs; fail-safe `false` on corrupt/oversized JSON).
+- **Safe shutdown & bounded queues:** `OnSessionEnding` runs a bounded (`2000 ms`) thread-pool-safe revert with `ShutdownBlockReasonCreate`/`Destroy`; `RunSerialized` hardware queues are capped at `32`; `control-audit.log` rotates at `5 MB × 2` backups with reverse-seek tail reading.
 
 ---
 
 ## Requirements
 
 - Windows 10/11 x64
-- **.NET 10 Desktop Runtime** (for the framework-dependent installer) or **.NET 10 SDK** (to build from source)
+- **.NET 10 SDK** (to build from source; the default installer is **self-contained** and bundles the .NET 10 runtime)
 - Official GIGABYTE/Insyde ACPI Bridge driver (`CLV0001` / `AcpiBridge.sys`) for EC telemetry and hardware controls
 - NVIDIA driver for RTX 4060 NVML telemetry/tuning
 - **Inno Setup 6** (only to compile the Windows setup installer; install via `winget install JRSoftware.InnoSetup`)
@@ -91,7 +98,7 @@ dotnet test .\G6ControlCenter.sln -c Release --no-build --blame-hang-timeout 15s
 dotnet run --no-build -c Release --project .\src\G6ControlCenter\G6ControlCenter.csproj
 ```
 
-Current automated test suite: **424/424 unit tests passing** (hardware/OS tests use mocked backends and never mutate host hardware or Windows settings).
+Current automated test suite: **437/437 unit tests passing** (hardware/OS tests use mocked backends and never mutate host hardware or Windows settings).
 
 ## Build the Windows Installer (`G6ControlCenter-Setup.exe`)
 
@@ -103,19 +110,19 @@ Run the one-command build script:
 
 Optional flags:
 
-- `-SelfContained` — bundle .NET 10 runtime into a standalone installer (larger file, no runtime prerequisite).
+- `-SelfContained:$false` — build a smaller framework-dependent installer (requires .NET 10 Desktop Runtime on the target PC; defaults to `$true` / self-contained).
 - `-Configuration Debug|Release` — build configuration (defaults to `Release`).
 - `-SkipTests` — skip `dotnet test` during packaging.
 
 The script locates `ISCC.exe`, reads the version dynamically from source, runs build + tests, publishes `win-x64` to `publish\win-x64\`, compiles [`installer/G6ControlCenter.iss`](installer/G6ControlCenter.iss), and outputs:
 
 ```text
-installer\Output\G6ControlCenter-Setup-3.3.0.exe
+installer\Output\G6ControlCenter-Setup-3.5.1.exe
 ```
 
 Installer behavior:
 - Installs to `Program Files\G6ControlCenter` (required for the optional elevated `G6ControlCenter` startup task) with Administrator elevation and in-place upgrades via a stable `AppId`.
-- Removes the `G6ControlCenter` scheduled task on uninstall (`schtasks.exe /Delete /TN "G6ControlCenter" /F`).
+- Removes the `G6ControlCenter` scheduled task on uninstall (`schtasks.exe /Delete /TN "G6ControlCenter" /F`) and warns before uninstalling if `dgpu-off-state.flag` indicates the RTX 4060 is still turned OFF.
 - Preserves `%LOCALAPPDATA%\G6ControlCenter` user presets and logs across upgrades/uninstalls.
 
 ---
@@ -136,11 +143,11 @@ If the app exits without showing a window, check `startup.log` first. Some EC/dr
 
 ## Safety boundaries
 
-- **Hardware lock:** `HardwareModelGate` enforces `Gigabyte / G6 KF / FD12` for `CLV0001` writes.
+- **Hardware lock:** `HardwareModelGate` enforces `Gigabyte / G6 KF / FD12` for `CLV0001` writes (with a narrow recovery-only exception for `0x22 [0x01]` `dGPU ON` when `dgpu-off-state.flag` shows this app turned the dGPU off).
 - **Narrow allowlists:** `CLV0001 cmd=4` read allowlist (`0x15`, `0x1E`, `0x36`) and write allowlist (`0x16`, `0x1F` with `enable <= 1`, `0x22` with `0/1`, `0x37`, `0x44` with validated PL bounds); fan and keyboard builders enforce separate narrow allowlists.
-- **Zero `WinRing0` & safe native loading:** `RenderMode.SoftwareOnly`, no `WinRing0`, no OEM executables/DLLs loaded, and `System32`-locked / trusted-directory loading for native libraries (`nvml.dll`, `cfgmgr32.dll`, `powrprof.dll`).
-- **Generic OEM bridge guard:** `OEM_BRIDGE_WRITES_ENABLED` remains `false`; unverified adapters (`InsydeDCHU`, `GetProductdll`, `AcpiBridge` stubs) remain status-only (`unverified_contract`).
-- **Audit & safe defaults:** Per-section unlock toggles default to locked; volatile fan and CPU power overrides auto-revert on exit (with bounded 1500 ms shutdown handshake). Missing or stale sensor readings are never coerced to `0°C` or `0%`.
+- **Zero `WinRing0`, safe native loading & local file hardening:** `RenderMode.SoftwareOnly`, `<StartupHookSupport>false</StartupHookSupport>`, no `WinRing0`, no OEM executables/DLLs loaded, `System32`-locked / trusted-directory loading for native libraries (`nvml.dll`, `cfgmgr32.dll`, `powrprof.dll`), handle-based `FILE_FLAG_OPEN_REPARSE_POINT` verification via `SafeLocalFileGuard` (plus direct `explorer.exe` invocation with `UseShellExecute = false`), and Admin-only write ACLs on `%ProgramData%\G6ControlCenter\`.
+- **Generic OEM bridge guard & pinned CI:** `OEM_BRIDGE_WRITES_ENABLED` remains `false`; unverified adapters (`InsydeDCHU`, `GetProductdll`, `AcpiBridge` stubs) remain status-only (`unverified_contract`), and GitHub Actions in `.github/workflows/windows-build.yml` are pinned to full commit SHAs.
+- **Audit & safe defaults:** Per-section unlock toggles default to locked; volatile fan, CPU power, Windows CPU tuning, and GPU clock-cap overrides auto-revert on exit/shutdown (with bounded shutdown handshake). Missing or stale sensor readings are never coerced to `0°C` or `0%`.
 
 ## Repository layout
 
@@ -160,7 +167,7 @@ src/G6ControlCenter/
   Services/                           # CLV0001, NVML, NVPCF, iGPU, Smart Auto v2, OS controls
   ViewModels/                         # MainViewModel, HelpCenter, Optimizer, GPU tuning
   ui/                                 # Workspace view models (SystemControls, Battery, Status)
-tests/G6ControlCenter.Tests/          # 424 automated xUnit tests (mocked backends)
+tests/G6ControlCenter.Tests/          # 437 automated xUnit tests (mocked backends)
 tools/                                # Read-only PowerShell driver/evidence inspection scripts
 docs/                                 # Reverse-engineering notes & contracts
 app/                                  # Earlier PySide6 prototype (preserved)

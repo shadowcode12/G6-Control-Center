@@ -293,6 +293,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly StartupProfileService _startupProfile;
     private readonly IClv0001FanControlService _fanService;
     private readonly ICpuPowerTuningService _cpuPowerService;
+    private readonly IWindowsCpuTuningService _cpuTuningService;
+    private readonly IOemPowerModeService _oemPowerModeService;
+    private readonly IGpuTuningService _gpuTuningService;
+    private readonly Func<IReadOnlyList<string>> _getActiveGpuProcesses;
+    private readonly Func<TimeSpan, CancellationToken, Task> _dgpuDelayAsync;
+    private int _dgpuToggleInFlight;
+    private bool? _lastKnownIsOnAc;
+
+    public Func<IReadOnlyList<string>, bool>? ConfirmDgpuOff { get; set; }
     private bool _startWithWindows;
     private int _startWithWindowsTouched;
 
@@ -366,45 +375,133 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         var saved = _startupProfile.Current;
         await FanControl.InitializeAsync();
-        await RestoreStartupProfileAsync(saved);
+        await RestoreStartupProfileAsync(saved, isColdStart: true);
     }
 
-    public Task RestoreAfterResumeAsync() => RestoreStartupProfileAsync(_startupProfile.Current);
+    public Task RestoreAfterResumeAsync() => RestoreStartupProfileAsync(_startupProfile.Current, isColdStart: false);
 
-    /// <summary>Re-applies saved overrides. Does nothing on an unverified model or without elevation.</summary>
-    private async Task RestoreStartupProfileAsync(StartupProfile saved)
+    /// <summary>Re-applies saved user selections after cold boot, restart, or sleep.</summary>
+    internal async Task RestoreStartupProfileAsync(StartupProfile saved, bool isColdStart = false)
     {
-        // Smart Auto manages the hardware itself, so saved manual values must not override it.
-        if (!saved.RestoreOnStartup || SmartAutoEnabled || !_fanService.IsAvailable)
-            return;
-
         _startupProfile.Restoring = true;
         try
         {
-            if (saved.Fan is { } fan)
+            // 1. Always re-apply persistent dGPU OFF unconditionally (even when RestoreOnStartup was saved as false
+            // by an older version like v3.4.0). BIOS POST powers RTX 4060 back ON on every restart/cold boot.
+            var shouldDisableDgpu = saved.DgpuDisabled || _dgpuPowerControlService.IsDisabledByApp;
+            if (shouldDisableDgpu && _isElevatedCheck())
             {
-                FanControlUnlocked = true;
-                if (fan.Mode == Clv0001FanMode.Custom)
+                SmartAutoEnabled = false;
+                if (_dgpuPowerMonitor.QueryPowerState() != DgpuPowerState.HardwareGated)
                 {
-                    if (fan.CpuCurve is not null && fan.GpuCurve is not null)
-                        await _fanService.ApplyCustomCurvesAsync(fan.CpuCurve, fan.GpuCurve);
+                    if (isColdStart)
+                        await _dgpuDelayAsync(TimeSpan.FromMilliseconds(1500), CancellationToken.None);
+
+                    await _hardwareWriteGate.WaitAsync();
+                    try
+                    {
+                        var dgpuResult = await _dgpuPowerControlService.SetDgpuEnabledAsync(false);
+                        // Cold boot CLV0001 / NVPCF can take ~5-8s to become ready; retry up to 2 more times if not blocked by model gate.
+                        for (var attempt = 1; attempt <= 2 && !dgpuResult.Succeeded && _clv0001Telemetry is not null; attempt++)
+                        {
+                            if (dgpuResult.Message.Contains("Unsupported", StringComparison.OrdinalIgnoreCase) ||
+                                dgpuResult.Message.Contains("BIOS", StringComparison.OrdinalIgnoreCase))
+                                break;
+
+                            await _dgpuDelayAsync(TimeSpan.FromMilliseconds(2500), CancellationToken.None);
+                            dgpuResult = await _dgpuPowerControlService.SetDgpuEnabledAsync(false);
+                        }
+
+                        if (dgpuResult.VerifiedTargetState || dgpuResult.ObservedPowerState == DgpuPowerState.HardwareGated)
+                            ApplyDgpuHardwareGatedSnapshot();
+                        else if (dgpuResult.ObservedPowerState == DgpuPowerState.AsleepD3)
+                            ApplyDgpuAsleepSnapshot();
+
+                        DgpuToggleStatus = dgpuResult.Message;
+                        NotifyDgpuToggleStateChanged();
+                        _controlAuditLog.Write(new ControlAuditEntry(
+                            DateTimeOffset.UtcNow,
+                            "Startup Restore · dGPU OFF",
+                            dgpuResult.Succeeded ? ControlAction.Applied : ControlAction.Failed,
+                            "Boot/Resume (ON)",
+                            "OFF",
+                            dgpuResult.Message));
+                    }
+                    finally
+                    {
+                        _hardwareWriteGate.Release();
+                    }
                 }
                 else
                 {
-                    var result = await _fanService.SetFanModeAsync(fan.Mode);
-                    if (result.Succeeded && fan.Mode == Clv0001FanMode.Automatic)
-                        await _fanService.SetFanIncrementAsync(fan.IncrementPercent);
+                    ApplyDgpuHardwareGatedSnapshot();
+                    DgpuToggleStatus = Clv0001DgpuPowerControlService.StatusOffVerified;
+                    NotifyDgpuToggleStateChanged();
                 }
-                FanControl.RefreshFromService();
             }
 
-            if (saved.CpuPower is { } cpu)
+            if (!saved.RestoreOnStartup)
+                return;
+
+            // Smart Auto manages fans/CPU/GPU/OEM mode itself, so skip those when Smart Auto is active.
+            if (SmartAutoEnabled)
+                return;
+
+            // 2. Restore Fan, CPU Power Limits, and OEM Power Mode when CLV0001 is available.
+            if (_fanService.IsAvailable)
+            {
+                if (saved.Fan is { } fan)
+                {
+                    FanControlUnlocked = true;
+                    if (fan.Mode == Clv0001FanMode.Custom)
+                    {
+                        if (fan.CpuCurve is not null && fan.GpuCurve is not null)
+                            await _fanService.ApplyCustomCurvesAsync(fan.CpuCurve, fan.GpuCurve);
+                    }
+                    else
+                    {
+                        var result = await _fanService.SetFanModeAsync(fan.Mode);
+                        if (result.Succeeded && fan.Mode == Clv0001FanMode.Automatic)
+                            await _fanService.SetFanIncrementAsync(fan.IncrementPercent);
+                    }
+                    FanControl.RefreshFromService();
+                }
+
+                if (saved.CpuPower is { } cpu)
+                {
+                    CpuPowerUnlocked = true;
+                    await _cpuPowerService.ApplyLimitsAsync(cpu.Pl1Watts, cpu.Pl2Watts, cpu.Pl4Watts);
+                    SystemControls.CpuPl1Watts = cpu.Pl1Watts;
+                    SystemControls.CpuPl2Watts = cpu.Pl2Watts;
+                    SystemControls.CpuPl4Watts = cpu.Pl4Watts;
+                }
+
+                if (saved.OemPowerModeIndex is byte oemMode && _isElevatedCheck())
+                {
+                    CpuPowerUnlocked = true;
+                    _ = await _oemPowerModeService.SetModeAsync(oemMode);
+                }
+            }
+
+            // 3. Restore Windows CPU tuning (Turbo / EPP / Max Processor State).
+            if (saved.CpuTuning is { } cpuTune)
             {
                 CpuPowerUnlocked = true;
-                await _cpuPowerService.ApplyLimitsAsync(cpu.Pl1Watts, cpu.Pl2Watts, cpu.Pl4Watts);
-                SystemControls.CpuPl1Watts = cpu.Pl1Watts;
-                SystemControls.CpuPl2Watts = cpu.Pl2Watts;
-                SystemControls.CpuPl4Watts = cpu.Pl4Watts;
+                _ = await _cpuTuningService.ApplyAsync(cpuTune.TurboBoostMode, cpuTune.Epp, cpuTune.MaxProcessorStatePercent);
+                SystemControls.CpuTurboBoostMode = cpuTune.TurboBoostMode;
+                SystemControls.CpuEpp = cpuTune.Epp;
+                SystemControls.CpuMaxProcessorStatePercent = cpuTune.MaxProcessorStatePercent;
+            }
+
+            // 4. Restore GPU tuning only when the user did NOT disable the dGPU and it is online.
+            if (!saved.DgpuDisabled && saved.GpuTuning is { } gpu && _isNvidiaAvailable)
+            {
+                GpuTuningUnlocked = true;
+                _ = await _gpuTuningService.ApplyTuningAsync(
+                    gpu.CoreOffsetMHz,
+                    gpu.MemoryOffsetMHz,
+                    gpu.MaxClockLockMHz,
+                    gpu.PowerLimitWatts);
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or System.IO.IOException or UnauthorizedAccessException)
@@ -438,7 +535,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Func<bool>? ProbeLiveNvml = null,
         Func<CancellationToken, Task>? RefreshGpuTelemetryAsync = null,
         Func<TimeSpan, CancellationToken, Task>? DelayAsync = null,
-        IControlAuditLog? AuditLog = null);
+        IControlAuditLog? AuditLog = null,
+        IDgpuOffStateStore? OffStateStore = null,
+        Func<IReadOnlyList<string>>? GetActiveGpuProcesses = null,
+        Func<IReadOnlyList<string>, bool>? ConfirmDgpuOff = null,
+        string? StartupProfilePath = null);
 
     internal MainViewModel(
         IUserPreferencesService preferencesService,
@@ -451,6 +552,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _dgpuPowerMonitor = dgpuDeps?.DgpuPowerMonitor ?? new CfgMgr32DgpuPowerStateMonitor();
         _isElevatedCheck = dgpuDeps?.IsElevated ?? IsProcessElevated;
         _refreshGpuTelemetryOnceAsync = dgpuDeps?.RefreshGpuTelemetryAsync ?? RefreshGpuTelemetryOnceAsync;
+        _getActiveGpuProcesses = dgpuDeps?.GetActiveGpuProcesses ?? _nvmlTelemetry.GetActiveProcessNames;
+        _dgpuDelayAsync = dgpuDeps?.DelayAsync ?? Task.Delay;
+        ConfirmDgpuOff = dgpuDeps?.ConfirmDgpuOff;
         _dgpuPowerControlService = dgpuDeps?.DgpuPowerControlService ?? new Clv0001DgpuPowerControlService(
             _clv0001Telemetry,
             dgpuDeps?.NvpcfController ?? new CfgMgr32NvpcfDeviceController(),
@@ -458,8 +562,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             dgpuDeps?.ShutdownNvml ?? _nvmlTelemetry.Shutdown,
             _controlAuditLog,
             dgpuDeps?.ProbeLiveNvml ?? (() => _nvmlTelemetry.TryRead(out var snap, out _) && snap.IsAvailable),
-            dgpuDeps?.DelayAsync);
-        _startupProfile = new StartupProfileService(auditLog: _controlAuditLog);
+            dgpuDeps?.DelayAsync,
+            dgpuDeps?.OffStateStore);
+        _startupProfile = new StartupProfileService(path: dgpuDeps?.StartupProfilePath, auditLog: _controlAuditLog);
         _powerOverlayService = powerOverlayService ?? new WindowsPowerOverlayService(auditLog: _controlAuditLog);
         _smartAutoConfigService = new JsonSmartAutoConfigService(auditLog: _controlAuditLog);
         _smartAutoConfig = _smartAutoConfigService.Load();
@@ -473,8 +578,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _pauseKeyboardEffectsOnBattery = loadedPrefs.PauseKeyboardEffectsOnBattery;
         _fanService = new Clv0001FanControlService(_clv0001Telemetry, _controlAuditLog);
         _cpuPowerService = new Clv0001CpuPowerTuningService(_clv0001Telemetry, _controlAuditLog, () => CpuPowerUnlocked);
+        _cpuTuningService = new WindowsCpuTuningService(_controlAuditLog, () => CpuPowerUnlocked);
+        _oemPowerModeService = new Clv0001OemPowerModeService(_clv0001Telemetry, _controlAuditLog, () => CpuPowerUnlocked);
+        _gpuTuningService = new NvmlGpuTuningService(_controlAuditLog, () => GpuTuningUnlocked, () => _isNvidiaAvailable);
         _fanService.StateChanged += (_, _) => _startupProfile.TrackFan(_fanService);
         _cpuPowerService.StateChanged += (_, _) => _startupProfile.TrackCpuPower(_cpuPowerService.CurrentState);
+        _cpuTuningService.StateChanged += (_, _) => _startupProfile.TrackCpuTuning(_cpuTuningService.CurrentState);
+        _gpuTuningService.StateChanged += (_, _) => _startupProfile.TrackGpuTuning(_gpuTuningService.CurrentState);
         // Query WindowsStartupRegistration asynchronously in Start() to avoid blocking window launch on schtasks.exe.
         _startWithWindows = false;
         FanControl = new Clv0001FanControlViewModel(
@@ -483,7 +593,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             presetService ?? throw new ArgumentNullException(nameof(presetService)));
         SystemControls = new SystemControlsViewModel(
             new Clv0001BatteryChargeControlService(_clv0001Telemetry, _controlAuditLog, () => BatteryControlUnlocked),
-            new Clv0001OemPowerModeService(_clv0001Telemetry, _controlAuditLog, () => CpuPowerUnlocked),
+            _oemPowerModeService,
             new Win32DisplayRefreshService(auditLog: _controlAuditLog),
             () => CpuPowerUnlocked,
             new Clv0001KeyboardLightingService(_clv0001Telemetry, _controlAuditLog, () => KeyboardControlUnlocked),
@@ -492,17 +602,24 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             isKeyboardUnlocked: () => KeyboardControlUnlocked,
             lightingEngine: new KeyboardLightingEngine(_clv0001Telemetry, _controlAuditLog, () => KeyboardControlUnlocked),
             thermalTempProvider: GetMaxThermalTemperatureC,
-            cpuTuningService: new WindowsCpuTuningService(_controlAuditLog, () => CpuPowerUnlocked))
+            cpuTuningService: _cpuTuningService)
         {
             PauseKeyboardEffectsOnBattery = _pauseKeyboardEffectsOnBattery
         };
+        SystemControls.OemPowerModeApplied += (_, modeIndex) => _startupProfile.TrackOemPowerMode(modeIndex);
         GpuTuning = new GpuTuningViewModel(
-            new NvmlGpuTuningService(_controlAuditLog, () => GpuTuningUnlocked, () => _isNvidiaAvailable),
+            _gpuTuningService,
             () => GpuTuningUnlocked,
             () => _isNvidiaAvailable);
         GpuTuning.SubscribeToTelemetry(this, nameof(IsNvidiaAvailable));
         Optimizer = new OptimizerViewModel(
-            new SystemOptimizerService(_controlAuditLog, () => OptimizerUnlocked, new WindowsPowerPlanControlBackend()),
+            new SystemOptimizerService(
+                _controlAuditLog,
+                () => OptimizerUnlocked,
+                new WindowsPowerPlanControlBackend(),
+                getForegroundPid: () => _foregroundMonitor.GetActiveProcessId(),
+                isGameProcess: name => SmartAutoV2Evaluator.IsGameProcess(AdaptivePerformanceEngine.NormalizeProcessName(name), _smartAutoConfig),
+                getTrackedGamingPid: () => _smartAutoState.TrackedWorkloadTier == AdaptiveTier.Gaming ? _smartAutoState.TrackedWorkloadPid : null),
             () => OptimizerUnlocked);
         OsControls = new OsControlViewModel(auditLog: _controlAuditLog);
         FanControl.ManualChangeOccurred += (_, _) =>
@@ -601,9 +718,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
             else if (args.PropertyName == nameof(BatteryTelemetryViewModel.PowerSource))
             {
-                var isOnBattery = BatteryTelemetry.PowerSource?.Contains("Battery", StringComparison.OrdinalIgnoreCase) == true ||
-                                  BatteryTelemetry.PowerSource?.Contains("Offline", StringComparison.OrdinalIgnoreCase) == true;
-                SystemControls.NotifyBatteryPowerState(isOnBattery);
+                _ = TryUpdateKnownAcPowerState();
+                SystemControls.NotifyBatteryPowerState(IsOnBatteryPower());
             }
         };
         FanControl.PropertyChanged += (_, args) =>
@@ -752,7 +868,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (!force && _lastOptimizerPollTickMs != long.MinValue && nowTick - _lastOptimizerPollTickMs < 2500)
             return;
         _lastOptimizerPollTickMs = nowTick;
-        Optimizer.RefreshSummary(includeProcessScan: true);
+        _ = Optimizer.RefreshSummaryAsync(includeProcessScan: true);
     }
     public bool SmartAutoEnabled
     {
@@ -972,6 +1088,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             return false;
         }
 
+        // Guard against programmatic re-entrancy (UI buttons disable via CanToggleDgpu).
+        if (Interlocked.CompareExchange(ref _dgpuToggleInFlight, 1, 0) != 0)
+            return false;
+
         DgpuToggleRequiresElevation = false;
         IsDgpuToggling = true;
 
@@ -983,11 +1103,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
             if (!enabled)
             {
+                // Warn/confirm only if other apps are actively using the RTX 4060 (stays instant 1-click when idle).
+                var activeGpuApps = _getActiveGpuProcesses();
+                if (activeGpuApps.Count > 0 && ConfirmDgpuOff is { } confirm && !confirm(activeGpuApps))
+                {
+                    DgpuToggleStatus = $"dGPU OFF cancelled — active apps: {string.Join(", ", activeGpuApps)}";
+                    _controlAuditLog.Write(new ControlAuditEntry(
+                        DateTimeOffset.UtcNow, "dGPU Toggle", ControlAction.Failed, previousLabel, targetLabel, DgpuToggleStatus));
+                    return false;
+                }
+
                 // Pause Smart Auto so it never fights the user's explicit dGPU OFF choice.
                 PauseSmartAutoForManualOverride();
                 DgpuToggleStatus = Clv0001DgpuPowerControlService.StatusTurningOff;
 
                 var result = await _dgpuPowerControlService.SetDgpuEnabledAsync(false, cancellationToken);
+                if (result.Succeeded)
+                    _startupProfile.TrackDgpuDisabled(true);
                 if (result.VerifiedTargetState || result.ObservedPowerState == DgpuPowerState.HardwareGated)
                     ApplyDgpuHardwareGatedSnapshot();
                 else if (result.ObservedPowerState == DgpuPowerState.AsleepD3)
@@ -1003,7 +1135,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
                 var result = await _dgpuPowerControlService.SetDgpuEnabledAsync(true, cancellationToken);
                 if (result.Succeeded)
+                {
+                    _startupProfile.TrackDgpuDisabled(false);
                     await _refreshGpuTelemetryOnceAsync(cancellationToken);
+                }
 
                 // Never leave status stuck on "waiting for RTX 4060..." if live NVML telemetry is already flowing.
                 DgpuToggleStatus = !result.VerifiedTargetState && _isNvidiaAvailable
@@ -1018,6 +1153,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (gateAcquired)
                 _hardwareWriteGate.Release();
             IsDgpuToggling = false;
+            Interlocked.Exchange(ref _dgpuToggleInFlight, 0);
         }
     }
 
@@ -1360,9 +1496,41 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private bool IsOnBatteryPower() =>
-        BatteryTelemetry.PowerSource?.Contains("Battery", StringComparison.OrdinalIgnoreCase) == true ||
-        BatteryTelemetry.PowerSource?.Contains("Offline", StringComparison.OrdinalIgnoreCase) == true;
+    private bool? TryUpdateKnownAcPowerState()
+    {
+        var ps = BatteryTelemetry.PowerSource;
+        if (string.IsNullOrWhiteSpace(ps))
+            return _lastKnownIsOnAc;
+
+        if (ps.Contains("Battery", StringComparison.OrdinalIgnoreCase) ||
+            ps.Contains("Offline", StringComparison.OrdinalIgnoreCase))
+        {
+            _lastKnownIsOnAc = false;
+            return false;
+        }
+
+        if (ps.Contains("AC", StringComparison.OrdinalIgnoreCase) ||
+            ps.Contains("Online", StringComparison.OrdinalIgnoreCase) ||
+            ps.Contains("Plugged", StringComparison.OrdinalIgnoreCase))
+        {
+            _lastKnownIsOnAc = true;
+            return true;
+        }
+
+        // Unknown / errored ("N/A"): preserve last known AC/DC state rather than flipping to AC.
+        return _lastKnownIsOnAc;
+    }
+
+    internal bool IsOnBatteryPower()
+    {
+        var ps = BatteryTelemetry.PowerSource;
+        var knownAc = TryUpdateKnownAcPowerState();
+        if (knownAc.HasValue)
+            return !knownAc.Value;
+
+        // If battery telemetry explicitly errored ("N/A") with no prior known AC state, fail conservatively to battery.
+        return string.Equals(ps, "N/A", StringComparison.OrdinalIgnoreCase);
+    }
 
     private async Task PollGpuAsync(CancellationToken cancellationToken)
     {
@@ -1726,7 +1894,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             _ => MasterProfileKind.Entertainment
         };
         SmartAutoTriggerText = $"Re-syncing {moduleName} ({SmartAutoActiveTier})";
-        _ = ApplyMasterProfileAsync(mappedProfile, isManualOverride: false, includeRefreshRate: false);
+        var effectiveFloor = _smartAutoState.EffectiveFanFloor;
+        var skipFans = effectiveFloor == SmartAutoFanFloor.FirmwareAuto;
+        var fanOverride = skipFans ? null : GetFanPresetNameForFloor(effectiveFloor);
+        _ = ApplyMasterProfileAsync(
+            mappedProfile,
+            isManualOverride: false,
+            includeRefreshRate: false,
+            overrideFanPresetName: fanOverride,
+            skipFanControl: skipFans);
     }
 
     private async Task ApplyFanPresetOnlyAsync(string fanPresetName)
@@ -2345,11 +2521,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            Process.Start(new ProcessStartInfo
+            var fullDir = Path.GetFullPath(Diagnostics.LogsDirectory);
+            if (SafeLocalFileGuard.HasReparsePoint(fullDir))
             {
-                FileName = Diagnostics.LogsDirectory,
-                UseShellExecute = true
-            });
+                DiagnosticActionStatus = "Refusing to open logs folder because it contains a reparse point / symlink.";
+                return;
+            }
+
+            var explorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            var psi = new ProcessStartInfo(explorerPath)
+            {
+                UseShellExecute = false
+            };
+            psi.ArgumentList.Add(fullDir);
+            Process.Start(psi);
             DiagnosticActionStatus = "Opened logs folder.";
         }
         catch (System.ComponentModel.Win32Exception ex)
@@ -2368,12 +2553,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
-    /// <summary>True when any session override must be reverted before the app exits.</summary>
+    /// <summary>True when any volatile session override must be reverted before the app exits.
+    /// Persistent dGPU OFF is intentionally NOT reverted on shutdown/restart so it is remembered across cold boots.</summary>
     public bool HasSessionOverride =>
         FanControl.HasSessionOverride ||
         GpuTuning.HasSessionOverride ||
         Optimizer.IsGamingBoostActive ||
-        SystemControls.HasCpuPowerOverride;
+        SystemControls.HasCpuPowerOverride ||
+        SystemControls.HasCpuTuningOverride;
 
     public async Task<bool> AutoRevertFanControlOnShutdownAsync()
     {
@@ -2443,7 +2630,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var cpuPowerReverted = await SystemControls.AutoRevertCpuPowerOnShutdownAsync();
             if (!cpuPowerReverted)
                 DiagnosticActionStatus = SystemControls.CpuPowerStatus;
-            return result.Succeeded && cpuPowerReverted;
+
+            var cpuTuningReverted = true;
+            if (SystemControls.HasCpuTuningOverride)
+            {
+                cpuTuningReverted = await SystemControls.AutoRevertCpuPowerTuningOnShutdownAsync();
+                if (!cpuTuningReverted)
+                    DiagnosticActionStatus = SystemControls.CpuTuningStatus;
+            }
+
+            return result.Succeeded && cpuPowerReverted && cpuTuningReverted;
         }
         catch (IOException ex)
         {
@@ -2465,6 +2661,32 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             DiagnosticActionStatus = message;
             FanControl.ReportStatus(message);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Thread-pool-safe revert for Windows WM_ENDSESSION / SessionEnding (never marshals onto the UI dispatcher).
+    /// </summary>
+    internal async Task RevertOverridesForSessionEndingAsync(TimeSpan timeout)
+    {
+        _startupProfile.Suspended = true;
+        _smartAutoEnabled = false;
+        using var cts = new CancellationTokenSource(timeout);
+        try
+        {
+            _ = await _smartAutoApplyQueue.StopAndWaitAsync(timeout).ConfigureAwait(false);
+            if (GpuTuning.HasSessionOverride)
+                _ = await GpuTuning.AutoRevertOnShutdownAsync().ConfigureAwait(false);
+            if (Optimizer.IsGamingBoostActive)
+                _ = await Optimizer.AutoRevertOnShutdownAsync().ConfigureAwait(false);
+            _ = await _fanService.AutoRevertOnShutdownAsync().ConfigureAwait(false);
+            _ = await _cpuPowerService.AutoRevertOnShutdownAsync().ConfigureAwait(false);
+            if (_cpuTuningService.HasSessionOverride)
+                _ = await _cpuTuningService.AutoRevertOnShutdownAsync().ConfigureAwait(false);
+        }
+        catch
+        {
+            // Bounded best-effort revert during OS session end.
         }
     }
 
@@ -2515,6 +2737,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             OptimizerUnlocked = true;
             await Optimizer.RestoreNormalModeAsync();
             notes.Add("Optimizer -> Normal Mode");
+
+            if (_isElevatedCheck() && (_dgpuPowerControlService.IsDisabledByApp || GpuUiState == GpuUiState.HardwareGated))
+            {
+                var dgpuOn = await SetDgpuEnabledAsync(true);
+                notes.Add(dgpuOn ? "dGPU -> ON" : "dGPU ON failed (check audit log)");
+            }
+
+            _startupProfile.ClearAllSavedOverrides();
         }
         finally
         {

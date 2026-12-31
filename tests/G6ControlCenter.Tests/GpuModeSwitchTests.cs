@@ -293,6 +293,8 @@ public sealed class GpuModeSwitchTests
                 RefreshGpuTelemetryAsync: refreshTelemetry ?? (_ => Task.CompletedTask),
                 DelayAsync: (_, _) => Task.CompletedTask,
                 AuditLog: audit,
+                OffStateStore: new MemoryOffStateStore(),
+                StartupProfilePath: Path.Combine(Path.GetTempPath(), $"g6-gpu-test-{Guid.NewGuid():N}.json"),
                 DgpuPowerControlService: new Clv0001DgpuPowerControlService(
                     channel,
                     nvpcf,
@@ -300,7 +302,14 @@ public sealed class GpuModeSwitchTests
                     shutdownNvml ?? (() => { }),
                     audit,
                     probeLiveNvml,
-                    (_, _) => Task.CompletedTask)));
+                    (_, _) => Task.CompletedTask,
+                    new MemoryOffStateStore())));
+
+    private sealed class MemoryOffStateStore : IDgpuOffStateStore
+    {
+        public bool IsDisabledByApp { get; set; }
+        public void SetDisabledByApp(bool disabled) => IsDisabledByApp = disabled;
+    }
 
     private sealed class FakeSystemControlChannel(List<string> callLog) : IClv0001SystemControlChannel
     {

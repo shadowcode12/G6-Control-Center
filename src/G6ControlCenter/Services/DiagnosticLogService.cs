@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 
 namespace G6ControlCenter.Services;
 
@@ -38,17 +39,13 @@ public sealed class DiagnosticLogService
         };
         var path = Path.Combine(LogsDirectory, fileName);
 
-        var tail = new Queue<string>(_tailLineCount);
+        IReadOnlyList<string> tail;
         try
         {
-            using var reader = File.OpenText(path);
-            string? line;
-            while ((line = reader.ReadLine()) is not null)
-            {
-                if (tail.Count == _tailLineCount)
-                    tail.Dequeue();
-                tail.Enqueue(line);
-            }
+            if (SafeLocalFileGuard.HasReparsePoint(path))
+                return new DiagnosticLogResult(fileName, "Refusing to read log through a reparse point / symlink.", false, "Blocked (reparse point).");
+
+            tail = ReadLastLinesReverse(path, _tailLineCount);
         }
         catch (FileNotFoundException)
         {
@@ -66,5 +63,56 @@ public sealed class DiagnosticLogService
             ? "File exists · empty"
             : $"Showing the last {tail.Count} line(s) · {fileName}";
         return new DiagnosticLogResult(fileName, content, true, status);
+    }
+
+    /// <summary>Reads up to <paramref name="lineCount"/> trailing lines by seeking backward from EOF in 8 KB chunks.</summary>
+    public static IReadOnlyList<string> ReadLastLinesReverse(string path, int lineCount)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(lineCount);
+        const int chunkSize = 8192;
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        if (stream.Length == 0)
+            return [];
+
+        var collected = new List<string>(lineCount);
+        var leftover = string.Empty;
+        var position = stream.Length;
+        var buffer = new byte[chunkSize];
+        var newlineCount = 0;
+
+        while (position > 0 && newlineCount <= lineCount)
+        {
+            var readSize = (int)Math.Min(chunkSize, position);
+            position -= readSize;
+            stream.Seek(position, SeekOrigin.Begin);
+            var read = stream.Read(buffer, 0, readSize);
+            if (read <= 0)
+                break;
+
+            var chunk = Encoding.UTF8.GetString(buffer, 0, read) + leftover;
+            var parts = chunk.Split('\n');
+            leftover = position > 0 ? parts[0] : string.Empty;
+            var startIndex = position > 0 ? 1 : 0;
+
+            for (var i = parts.Length - 1; i >= startIndex; i--)
+            {
+                var line = parts[i].TrimEnd('\r');
+                if (collected.Count == 0 && line.Length == 0)
+                    continue;
+                collected.Add(line);
+                newlineCount++;
+                if (collected.Count == lineCount)
+                {
+                    collected.Reverse();
+                    return collected;
+                }
+            }
+        }
+
+        if (position == 0 && leftover.Length > 0 && collected.Count < lineCount)
+            collected.Add(leftover.TrimEnd('\r'));
+
+        collected.Reverse();
+        return collected;
     }
 }

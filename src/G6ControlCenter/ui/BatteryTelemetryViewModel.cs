@@ -55,37 +55,46 @@ public sealed class BatteryTelemetryViewModel : ObservableObject, IDisposable
 
     private async Task PollAsync(CancellationToken cancellationToken)
     {
-        try
+        while (!cancellationToken.IsCancellationRequested)
         {
-            while (!cancellationToken.IsCancellationRequested)
+            try
             {
                 var snapshot = await Task.Run(_service.Read, cancellationToken);
                 await _dispatcher.InvokeAsync(() => Apply(snapshot));
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                await _dispatcher.InvokeAsync(() =>
+                {
+                    IsAvailable = false;
+                    StatusMessage = $"Battery telemetry error: {ex.GetType().Name}: {ex.Message} (retrying)";
+                    ChargePercent = "N/A";
+                    PowerSource = "N/A";
+                    ChargeState = "N/A";
+                    BatterySaver = "N/A";
+                    EstimatedTimeRemaining = "N/A";
+                    FullChargeCapacity = "N/A";
+                    RemainingCapacity = "N/A";
+                    ChargeRate = "N/A";
+                    ChargeRateWatts = null;
+                    ChargeRateSampled?.Invoke(null, ChargeRate);
+                    DesignedCapacity = "N/A (requires elevation or not exposed)";
+                    WearPercentage = "N/A (requires elevation or not exposed)";
+                });
+            }
+
+            try
+            {
                 await Task.Delay(PollInterval, cancellationToken);
             }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            await _dispatcher.InvokeAsync(() =>
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                IsAvailable = false;
-                StatusMessage = $"Battery telemetry error: {ex.GetType().Name}: {ex.Message}";
-                ChargePercent = "N/A";
-                PowerSource = "N/A";
-                ChargeState = "N/A";
-                BatterySaver = "N/A";
-                EstimatedTimeRemaining = "N/A";
-                FullChargeCapacity = "N/A";
-                RemainingCapacity = "N/A";
-                ChargeRate = "N/A";
-                ChargeRateWatts = null;
-                ChargeRateSampled?.Invoke(null, ChargeRate);
-                DesignedCapacity = "N/A (requires elevation or not exposed)";
-                WearPercentage = "N/A (requires elevation or not exposed)";
-            });
+                return;
+            }
         }
     }
 

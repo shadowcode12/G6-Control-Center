@@ -74,6 +74,7 @@ public sealed class OptimizerViewModel : ObservableObject, IDisposable
     private readonly OptimizerConfig _config;
     private readonly Func<bool> _isUnlocked;
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
+    private int _refreshInFlight;
 
     private RamSummary _ramSummary = new(0, 0, 0, 0, 0, 0, 0, 0);
     private string _statusMessage = "Optimizer ready (unlock Optimizer to clean RAM or enable Gaming Boost).";
@@ -112,7 +113,7 @@ public sealed class OptimizerViewModel : ObservableObject, IDisposable
 
         BoostableApps = new ObservableCollection<BoostableAppItem>(items);
 
-        RefreshCommand = new RelayCommand(_ => RefreshSummary(includeProcessScan: true), _ => true);
+        RefreshCommand = new RelayCommand(_ => _ = RefreshSummaryAsync(includeProcessScan: true), _ => true);
         CleanRamCommand = new RelayCommand(_ => _ = CleanRamAsync(), _ => true);
         EnableGamingBoostCommand = new RelayCommand(_ => _ = EnableGamingBoostAsync(), _ => true);
         RestoreNormalModeCommand = new RelayCommand(_ => _ = RestoreNormalModeAsync(), _ => true);
@@ -206,15 +207,52 @@ public sealed class OptimizerViewModel : ObservableObject, IDisposable
 
     public void RefreshSummary(bool includeProcessScan = true)
     {
-        RamSummary = _service.GetRamSummary(includeProcessCount: includeProcessScan);
+        var snapshot = _service.GetRefreshSnapshot(includeProcessScan);
+        RamSummary = snapshot.RamSummary;
         if (includeProcessScan)
-            RefreshRunningAppStatuses();
+            ApplyRunningAppMemoryMap(snapshot.RunningAppMemoryMB);
         OnPropertyChanged(nameof(DiagnosticSummary));
     }
 
-    public void RefreshRunningAppStatuses()
+    public async Task RefreshSummaryAsync(bool includeProcessScan = true)
     {
-        var runningMap = _service.GetRunningAppMemoryMB();
+        if (Interlocked.CompareExchange(ref _refreshInFlight, 1, 0) != 0)
+            return;
+
+        try
+        {
+            var snapshot = await Task.Run(() => _service.GetRefreshSnapshot(includeProcessScan));
+            if (_dispatcher.HasShutdownStarted || _dispatcher.HasShutdownFinished)
+                return;
+
+            void Apply()
+            {
+                RamSummary = snapshot.RamSummary;
+                if (includeProcessScan)
+                    ApplyRunningAppMemoryMap(snapshot.RunningAppMemoryMB);
+                OnPropertyChanged(nameof(DiagnosticSummary));
+            }
+
+            if (_dispatcher.CheckAccess())
+                Apply();
+            else
+                _ = _dispatcher.BeginInvoke(new Action(Apply));
+        }
+        catch
+        {
+            // Keep UI responsive across transient process-enumeration errors.
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _refreshInFlight, 0);
+        }
+    }
+
+    public void RefreshRunningAppStatuses() =>
+        _ = RefreshSummaryAsync(includeProcessScan: true);
+
+    private void ApplyRunningAppMemoryMap(IReadOnlyDictionary<string, double> runningMap)
+    {
         foreach (var item in BoostableApps)
         {
             if (runningMap.TryGetValue(item.ProcessName, out var mb))
@@ -243,7 +281,7 @@ public sealed class OptimizerViewModel : ObservableObject, IDisposable
             LastRamCleanSummary = $"Cleaned {result.FreedMB:0} MB across {result.TrimmedProcessCount} processes · {timestamp}";
             HasRamCleanResult = result.Succeeded;
             StatusMessage = result.Message;
-            RefreshSummary();
+            await RefreshSummaryAsync(includeProcessScan: true);
             return result;
         }
         catch (Exception ex) when (ex is InvalidOperationException)

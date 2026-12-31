@@ -80,48 +80,56 @@ public sealed class ReadOnlyStatusViewModel : ObservableObject, IDisposable
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                var snapshot = await Task.Run(_telemetry.ReadSnapshot, cancellationToken);
-                var osSnapshot = await Task.Run(_osTelemetry.Read, cancellationToken);
-                var providers = snapshot.Providers
-                    .Concat(_oemProviders.Select(provider => provider.ReadStatus()))
-                    .Append(_clv0001Telemetry)
-                    .Append(new ProviderCapability(
-                        "windows.active-power-plan",
-                        "Active power plan",
-                        osSnapshot.ActivePowerPlan.IsAvailable ? ProviderAvailability.Available : ProviderAvailability.Unavailable,
-                        osSnapshot.ActivePowerPlan.Detail))
-                    .Append(new ProviderCapability(
-                        "windows.primary-display",
-                        "Primary display mode",
-                        osSnapshot.PrimaryDisplay.IsAvailable ? ProviderAvailability.Available : ProviderAvailability.Unavailable,
-                        osSnapshot.PrimaryDisplay.Detail))
-                    .ToArray();
-                await _dispatcher.InvokeAsync(() => Apply(snapshot, osSnapshot, providers));
+                try
+                {
+                    var snapshot = await Task.Run(_telemetry.ReadSnapshot, cancellationToken);
+                    var osSnapshot = await Task.Run(_osTelemetry.Read, cancellationToken);
+                    var providers = snapshot.Providers
+                        .Concat(_oemProviders.Select(provider => provider.ReadStatus()))
+                        .Append(_clv0001Telemetry)
+                        .Append(new ProviderCapability(
+                            "windows.active-power-plan",
+                            "Active power plan",
+                            osSnapshot.ActivePowerPlan.IsAvailable ? ProviderAvailability.Available : ProviderAvailability.Unavailable,
+                            osSnapshot.ActivePowerPlan.Detail))
+                        .Append(new ProviderCapability(
+                            "windows.primary-display",
+                            "Primary display mode",
+                            osSnapshot.PrimaryDisplay.IsAvailable ? ProviderAvailability.Available : ProviderAvailability.Unavailable,
+                            osSnapshot.PrimaryDisplay.Detail))
+                        .ToArray();
+                    await _dispatcher.InvokeAsync(() => Apply(snapshot, osSnapshot, providers));
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    await _dispatcher.InvokeAsync(() =>
+                    {
+                        CpuMaximumClockSpeed = "N/A";
+                        ProcessorPerformance = "N/A";
+                        CpuMaximumClockSpeedMHz = null;
+                        ProcessorPerformancePercent = null;
+                        ActivePowerPlan = "N/A";
+                        ActivePowerPlanDetail = $"{ex.Message} (retrying)";
+                        PrimaryDisplayResolution = "N/A";
+                        PrimaryDisplayRefreshRate = "N/A";
+                        PrimaryDisplayDetail = $"{ex.Message} (retrying)";
+                        Providers =
+                        [
+                            new ProviderCapability("status.error", "Read-only telemetry", ProviderAvailability.Unavailable,
+                                $"{ex.GetType().Name}: {ex.Message} (retrying)")
+                        ];
+                    });
+                }
+
                 await Task.Delay(PollInterval, cancellationToken);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-        }
-        catch (Exception ex)
-        {
-            await _dispatcher.InvokeAsync(() =>
-            {
-                CpuMaximumClockSpeed = "N/A";
-                ProcessorPerformance = "N/A";
-                CpuMaximumClockSpeedMHz = null;
-                ProcessorPerformancePercent = null;
-                ActivePowerPlan = "N/A";
-                ActivePowerPlanDetail = ex.Message;
-                PrimaryDisplayResolution = "N/A";
-                PrimaryDisplayRefreshRate = "N/A";
-                PrimaryDisplayDetail = ex.Message;
-                Providers =
-                [
-                    new ProviderCapability("status.error", "Read-only telemetry", ProviderAvailability.Unavailable,
-                        $"{ex.GetType().Name}: {ex.Message}")
-                ];
-            });
         }
         finally
         {

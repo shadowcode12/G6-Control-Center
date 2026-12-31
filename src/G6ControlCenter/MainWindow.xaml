@@ -1475,13 +1475,15 @@
                     <Border Style="{StaticResource MetricCard}">
                         <StackPanel>
                             <TextBlock Text="GPU HOT SPOT" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
-                            <TextBlock Text="{Binding GpuHotSpotTemperatureValue}" FontSize="24" FontWeight="SemiBold" Margin="0,12,0,0" />
+                            <TextBlock Text="{Binding GpuHotSpotTemperatureValue}" FontSize="24" FontWeight="SemiBold" Margin="0,12,0,0" ToolTip="Not exposed by standard RTX 4060 NVML telemetry" />
+                            <TextBlock Text="Not exposed by NVML" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource MetricCard}">
                         <StackPanel>
                             <TextBlock Text="MEMORY JUNCTION" FontSize="10" FontWeight="Bold" Foreground="{StaticResource MutedBrush}" />
-                            <TextBlock Text="{Binding GpuMemoryJunctionTemperatureValue}" FontSize="24" FontWeight="SemiBold" Margin="0,12,0,0" />
+                            <TextBlock Text="{Binding GpuMemoryJunctionTemperatureValue}" FontSize="24" FontWeight="SemiBold" Margin="0,12,0,0" ToolTip="Not exposed by standard RTX 4060 NVML telemetry" />
+                            <TextBlock Text="Not exposed by NVML" FontSize="9" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
                         </StackPanel>
                     </Border>
                     <Border Style="{StaticResource MetricCard}">
@@ -1714,7 +1716,7 @@
                                           Foreground="{StaticResource TextBrush}" Margin="0,8,0,0" />
                                 <CheckBox Content="Start with Windows (in the tray)" IsChecked="{Binding StartWithWindows, Mode=TwoWay}"
                                           Foreground="{StaticResource TextBrush}" Margin="0,8,0,0" />
-                                <CheckBox Content="Restore my fan and CPU power settings at startup" IsChecked="{Binding RestoreSettingsOnStartup, Mode=TwoWay}"
+                                <CheckBox Content="Remember &amp; restore my last settings (dGPU, fans, power &amp; tuning) at startup" IsChecked="{Binding RestoreSettingsOnStartup, Mode=TwoWay}"
                                           Foreground="{StaticResource TextBrush}" Margin="0,8,0,0" />
                                 <TextBlock Text="{Binding FanControl.FactoryTableSummary}" FontSize="9" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Margin="0,8,0,0" />
                                 <Border Background="{StaticResource SurfaceAltBrush}" CornerRadius="9" Padding="11" Margin="0,10,0,4">

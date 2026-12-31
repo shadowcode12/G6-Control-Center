@@ -88,9 +88,9 @@ public partial class App : Application
     private void OnSessionEnding(object? sender, SessionEndingCancelEventArgs e)
     {
         MarkShutdownInProgress();
-        WriteLog($"Windows session ending ({e.ReasonSessionEnding}); requesting full exit with auto-revert.");
+        WriteLog($"Windows session ending ({e.ReasonSessionEnding}); waiting up to 2000ms for safe hardware revert.");
         if (MainWindow is MainWindow mainWindow)
-            mainWindow.RequestFullExit();
+            mainWindow.RunSessionEndingRevertBounded(TimeSpan.FromMilliseconds(2000));
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -139,8 +139,9 @@ public partial class App : Application
     {
         try
         {
-            Directory.CreateDirectory(LogDirectory);
-            File.AppendAllText(LogFile, $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ssf zzz}] {message}{Environment.NewLine}");
+            G6ControlCenter.Services.SafeLocalFileGuard.SafeAppendAllText(
+                LogFile,
+                $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ssf zzz}] {message}{Environment.NewLine}");
         }
         catch
         {
